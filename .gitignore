@@ -1,0 +1,22 @@
+# Virtual environment Python
+venv/
+.venv/
+env/
+
+# File cache otomatis dari Python
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Database lokal mencegah conflict data tes
+*.db
+*.sqlite
+*.sqlite3
+
+# File kredensial / konfigurasi rahasia
+.env
+
+# File konfigurasi editor & OS
+.vscode/
+.DS_Store
+Thumbs.db
