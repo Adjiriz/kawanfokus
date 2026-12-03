@@ -1,1 +1,1 @@
-"# Kawan Fokus" 
+KawanFokus ditujukan bagi mahasiswa yang ingin membangun kebiasaan belajar mandiri secara terarah dan konsisten. Setiap pengguna menetapkan mata kuliah serta target belajar masing-masing, mengatur sesi focus timer, dan dapat belajar bersama di dalam ruang belajar virtual (public maupun private study room) untuk melihat status sesi, materi yang dipelajari, durasi fokus, serta progres penyelesaian target anggota lain secara real-time.
