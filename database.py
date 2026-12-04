@@ -67,10 +67,82 @@ def init_db():
         )
     """)
 
+    # 5. Tabel Virtual Study Rooms
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS study_rooms (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            topic TEXT NOT NULL,
+            room_type TEXT DEFAULT 'public' CHECK (room_type IN ('public', 'private')),
+            access_code TEXT UNIQUE,
+            max_members INTEGER DEFAULT 10,
+            created_by INTEGER NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE CASCADE
+        )
+    """)
+
+    # 6. Tabel Anggota Study Room
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS room_members (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            room_id INTEGER NOT NULL,
+            user_id INTEGER NOT NULL,
+            current_activity TEXT DEFAULT 'Sedang fokus belajar',
+            joined_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(room_id, user_id),
+            FOREIGN KEY (room_id) REFERENCES study_rooms (id) ON DELETE CASCADE,
+            FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+        )
+    """)
+
+    # 7. Tabel Weekly Challenges
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS challenges (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT NOT NULL,
+            description TEXT NOT NULL,
+            metric TEXT NOT NULL CHECK (metric IN ('sessions', 'minutes', 'goals')),
+            target_value INTEGER NOT NULL,
+            reward_label TEXT DEFAULT 'Badge Mingguan'
+        )
+    """)
+
+    # 8. Tabel Partisipasi Challenge Pengguna
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS user_challenges (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            challenge_id INTEGER NOT NULL,
+            joined_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(user_id, challenge_id),
+            FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
+            FOREIGN KEY (challenge_id) REFERENCES challenges (id) ON DELETE CASCADE
+        )
+    """)
+
     # Buat 1 akun dummy awal agar bisa langsung dipakai mengetes fitur tanpa bikin halaman login dulu
     cursor.execute("""
         INSERT OR IGNORE INTO users (id, username, email, password_hash)
         VALUES (1, 'mahasiswa_demo', 'demo@kawanfokus.id', 'demo123')
+    """)
+
+    # Seed Study Room awal sesuai desain Figma
+    cursor.execute("""
+        INSERT OR IGNORE INTO study_rooms (id, name, topic, room_type, max_members, created_by)
+        VALUES
+            (1, 'Kalkulus', 'Belajar Integral & Turunan Bab 4', 'public', 10, 1),
+            (2, 'MD', 'Latihan Logika, Himpunan & Graph', 'public', 10, 1),
+            (3, 'DDP', 'Review Dasar Pemrograman Python', 'public', 8, 1)
+    """)
+
+    # Seed Weekly Challenges awal
+    cursor.execute("""
+        INSERT OR IGNORE INTO challenges (id, title, description, metric, target_value, reward_label)
+        VALUES
+            (1, 'Sprint 5 Sesi Fokus', 'Selesaikan 5 sesi Focus Timer minggu ini', 'sessions', 5, '+50 XP'),
+            (2, 'Target 120 Menit Belajar', 'Kumpulkan total 120 menit durasi fokus minggu ini', 'minutes', 120, '+100 XP'),
+            (3, 'Selesaikan 3 Target Kuliah', 'Tandai 3 target belajar sebagai Done', 'goals', 3, '+75 XP')
     """)
 
     conn.commit()
