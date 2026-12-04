@@ -1,0 +1,195 @@
+{% extends "base.html" %}
+{% set show_bottom_nav = true %}
+
+{% block title %}Your Target — KawanFokus{% endblock %}
+
+{% block content %}
+<main class="flex-1 px-6 pt-10 pb-28 space-y-6 animate-fade-up">
+  <!-- Header: Title + New Button -->
+  <header class="flex items-center justify-between gap-3">
+    <div>
+      <h1 class="text-2xl font-bold text-navy tracking-tight">Your Target</h1>
+      <p id="target-summary-subtitle" class="text-xs text-slate-400 mt-0.5">
+        0 dari 0 target selesai
+      </p>
+    </div>
+
+    <button
+      id="btn-open-new"
+      type="button"
+      class="inline-flex items-center gap-1.5 rounded-full bg-navy hover:bg-navy-dark text-white text-xs font-semibold px-4 py-2.5 shadow-sm transition active:scale-95"
+    >
+      <span class="text-sm leading-none">+</span>
+      <span>New</span>
+    </button>
+  </header>
+
+  <!-- Overall Progress Bar Card -->
+  <section
+    aria-label="Ringkasan Progres Target"
+    class="rounded-2xl bg-cream/65 border border-cream p-4"
+  >
+    <div class="flex items-center justify-between text-xs font-semibold text-navy mb-2">
+      <span>Progres Keseluruhan</span>
+      <span id="overall-percent" class="text-coral">0%</span>
+    </div>
+    <div class="w-full h-2.5 rounded-full bg-white overflow-hidden">
+      <div
+        id="overall-bar"
+        class="h-full rounded-full bg-coral transition-all duration-300"
+        style="width: 0%;"
+      ></div>
+    </div>
+  </section>
+
+  <!-- Status Filter Tabs -->
+  <div
+    role="tablist"
+    aria-label="Filter Status Target"
+    class="flex items-center gap-4 border-b border-slate-100 pb-2.5 overflow-x-auto no-scrollbar"
+  >
+    <button
+      type="button"
+      data-status-filter="all"
+      class="status-tab text-xs font-semibold text-navy border-b-2 border-coral pb-1.5 -mb-[11px] whitespace-nowrap transition"
+    >
+      All
+    </button>
+    <button
+      type="button"
+      data-status-filter="todo"
+      class="status-tab text-xs font-medium text-slate-400 hover:text-navy pb-1.5 -mb-[11px] whitespace-nowrap transition"
+    >
+      To Do
+    </button>
+    <button
+      type="button"
+      data-status-filter="in_progress"
+      class="status-tab text-xs font-medium text-slate-400 hover:text-navy pb-1.5 -mb-[11px] whitespace-nowrap transition"
+    >
+      In Progress
+    </button>
+    <button
+      type="button"
+      data-status-filter="done"
+      class="status-tab text-xs font-medium text-slate-400 hover:text-navy pb-1.5 -mb-[11px] whitespace-nowrap transition"
+    >
+      Done
+    </button>
+  </div>
+
+  <!-- Course Filter Chips -->
+  <div id="course-chips" class="flex items-center gap-2 overflow-x-auto no-scrollbar">
+    <span class="text-xs text-slate-400">Memuat mata kuliah...</span>
+  </div>
+
+  <!-- Course & Target List -->
+  <section id="targets-container" class="space-y-4">
+    <p class="text-xs text-slate-400 text-center py-8">Memuat target belajarmu...</p>
+  </section>
+</main>
+
+<!-- Modal: Tambah Target / Mata Kuliah -->
+<div
+  id="new-modal"
+  class="hidden fixed inset-0 z-50 bg-navy/40 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-4"
+>
+  <div class="w-full max-w-md rounded-3xl bg-white p-6 shadow-xl animate-fade-up">
+    <div class="flex items-center justify-between mb-4">
+      <h2 class="text-base font-bold text-navy">Tambah Baru</h2>
+      <button
+        id="btn-close-modal"
+        type="button"
+        aria-label="Tutup"
+        class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center text-sm font-semibold transition"
+      >
+        &times;
+      </button>
+    </div>
+
+    <!-- Modal Mode Tabs -->
+    <div class="grid grid-cols-2 gap-1.5 p-1 rounded-full bg-slate-100 mb-5">
+      <button
+        id="modal-tab-goal"
+        type="button"
+        class="rounded-full py-2 text-xs font-semibold bg-navy text-white transition"
+      >
+        Target Belajar
+      </button>
+      <button
+        id="modal-tab-course"
+        type="button"
+        class="rounded-full py-2 text-xs font-medium text-slate-500 hover:text-navy transition"
+      >
+        Mata Kuliah
+      </button>
+    </div>
+
+    <!-- Form: Add Goal -->
+    <form id="form-add-goal" class="space-y-4">
+      <div>
+        <label for="goal-course-select" class="block text-xs font-medium text-navy mb-1.5">
+          Mata Kuliah
+        </label>
+        <select
+          id="goal-course-select"
+          required
+          class="w-full rounded-2xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-xs text-navy focus:border-skyring focus:bg-white focus:outline-none"
+        >
+          <option value="">Pilih mata kuliah...</option>
+        </select>
+        <p id="no-course-hint" class="hidden text-[11px] text-coral mt-1">
+          Belum ada mata kuliah. Buat mata kuliah dulu di tab sebelah.
+        </p>
+      </div>
+
+      <div>
+        <label for="goal-title-input" class="block text-xs font-medium text-navy mb-1.5">
+          Judul Target
+        </label>
+        <input
+          id="goal-title-input"
+          type="text"
+          required
+          placeholder="Contoh: Latihan soal Integral Bab 4"
+          class="w-full rounded-2xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-xs text-navy placeholder:text-slate-400 focus:border-skyring focus:bg-white focus:outline-none"
+        />
+      </div>
+
+      <button
+        type="submit"
+        class="w-full rounded-full bg-navy hover:bg-navy-dark text-white text-xs font-semibold py-3 transition"
+      >
+        Simpan Target
+      </button>
+    </form>
+
+    <!-- Form: Add Course -->
+    <form id="form-add-course" class="hidden space-y-4">
+      <div>
+        <label for="course-name-input" class="block text-xs font-medium text-navy mb-1.5">
+          Nama Mata Kuliah
+        </label>
+        <input
+          id="course-name-input"
+          type="text"
+          required
+          placeholder="Contoh: Kalkulus, Struktur Data, MD"
+          class="w-full rounded-2xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-xs text-navy placeholder:text-slate-400 focus:border-skyring focus:bg-white focus:outline-none"
+        />
+      </div>
+
+      <button
+        type="submit"
+        class="w-full rounded-full bg-navy hover:bg-navy-dark text-white text-xs font-semibold py-3 transition"
+      >
+        Simpan Mata Kuliah
+      </button>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/target.js') }}"></script>
+{% endblock %}
