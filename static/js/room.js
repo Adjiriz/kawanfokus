@@ -23,6 +23,28 @@
   const formCreate = document.getElementById("form-create-room");
   const formJoinCode = document.getElementById("form-join-code");
 
+  // Room Detail Modal
+  const detailModal = document.getElementById("room-detail-modal");
+  const btnCloseDetail = document.getElementById("btn-close-detail-modal");
+  const detailRoomName = document.getElementById("detail-room-name");
+  const detailRoomType = document.getElementById("detail-room-type");
+  const detailRoomTopic = document.getElementById("detail-room-topic");
+  const detailRoomTotal = document.getElementById("detail-room-total");
+  const detailMembersCount = document.getElementById("detail-room-members-count");
+  const detailCodeWrap = document.getElementById("detail-room-code-wrap");
+  const detailCode = document.getElementById("detail-room-code");
+  const detailMembersList = document.getElementById("detail-members-list");
+  const detailActionBtn = document.getElementById("detail-action-btn");
+  let currentDetailRoomId = null;
+
+  function formatMinutes(mins) {
+    const m = Number(mins) || 0;
+    if (m < 60) return `${m}m`;
+    const hrs = Math.floor(m / 60);
+    const rem = m % 60;
+    return rem > 0 ? `${hrs}j ${rem}m` : `${hrs}j`;
+  }
+
   function escapeHtml(text) {
     const div = document.createElement("div");
     div.textContent = text ?? "";
@@ -59,7 +81,10 @@
           .join("");
 
         return `
-          <article class="rounded-3xl border p-4 shadow-sm ${theme} transition">
+          <article
+            data-open-room="${room.id}"
+            class="room-card cursor-pointer rounded-3xl border p-4 shadow-sm ${theme} transition hover:shadow-md active:scale-[0.99]"
+          >
             <div class="flex items-start justify-between gap-2">
               <div class="min-w-0">
                 <div class="flex items-center gap-2 flex-wrap">
@@ -89,25 +114,146 @@
                 : ""
             }
 
-            <div class="flex items-center flex-wrap gap-1.5 mt-3 pt-2.5 border-t border-navy/10">
-              ${
-                memberBadges ||
-                '<span class="text-[11px] text-navy/60">Belum ada anggota aktif. Jadilah yang pertama!</span>'
-              }
+            <div class="flex items-center justify-between gap-2 mt-3 pt-2.5 border-t border-navy/10">
+              <div class="flex items-center flex-wrap gap-1.5">
+                ${
+                  memberBadges ||
+                  '<span class="text-[11px] text-navy/60">Belum ada anggota aktif. Jadilah yang pertama!</span>'
+                }
+              </div>
+              <span class="shrink-0 text-[10px] font-semibold text-navy/70">Lihat fokus &rsaquo;</span>
             </div>
           </article>
         `;
       })
       .join("");
 
+    roomsContainer.querySelectorAll("[data-open-room]").forEach((card) => {
+      card.addEventListener("click", (e) => {
+        if (e.target.closest("button")) return;
+        openRoomDetail(Number(card.dataset.openRoom));
+      });
+    });
+
     roomsContainer.querySelectorAll("[data-join-room]").forEach((btn) => {
-      btn.addEventListener("click", () => joinRoom({ room_id: Number(btn.dataset.joinRoom) }));
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        joinRoom({ room_id: Number(btn.dataset.joinRoom) });
+      });
     });
 
     roomsContainer.querySelectorAll("[data-leave-room]").forEach((btn) => {
-      btn.addEventListener("click", () => leaveRoom(Number(btn.dataset.leaveRoom)));
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        leaveRoom(Number(btn.dataset.leaveRoom));
+      });
     });
   }
+
+  async function openRoomDetail(roomId) {
+    currentDetailRoomId = roomId;
+    detailModal.classList.remove("hidden");
+    detailMembersList.innerHTML =
+      '<p class="text-xs text-slate-400 text-center py-4">Memuat data fokus anggota...</p>';
+
+    try {
+      const res = await fetch(`/api/rooms/${roomId}`, { headers: KFAuth.getHeaders() });
+      const room = await res.json();
+      if (!res.ok) {
+        showToast(room.error || "Gagal memuat detail room.", "error");
+        closeDetailModal();
+        return;
+      }
+
+      detailRoomName.textContent = room.name;
+      detailRoomType.textContent = room.room_type === "private" ? "Private" : "Public";
+      detailRoomTopic.textContent = room.topic;
+      detailRoomTotal.textContent = formatMinutes(room.total_room_minutes_today);
+      detailMembersCount.textContent = `${room.member_count}/${room.max_members}`;
+
+      if (room.access_code && room.is_member) {
+        detailCodeWrap.classList.remove("hidden");
+        detailCode.textContent = room.access_code;
+      } else {
+        detailCodeWrap.classList.add("hidden");
+      }
+
+      const members = room.members || [];
+      if (members.length === 0) {
+        detailMembersList.innerHTML =
+          '<p class="text-xs text-slate-400 text-center py-4">Belum ada anggota di room ini.</p>';
+      } else {
+        detailMembersList.innerHTML = members
+          .map((m) => {
+            const initial = (m.username || "U").charAt(0).toUpperCase();
+            const isMe = Number(m.id) === Number(user.user_id);
+            return `
+              <div class="flex items-center justify-between gap-3 rounded-2xl border border-slate-100 bg-slate-50/70 px-3.5 py-2.5">
+                <div class="flex items-center gap-2.5 min-w-0">
+                  <div class="relative shrink-0 w-9 h-9 rounded-full bg-cream border-2 ${
+                    m.is_focusing_now ? "border-coral" : "border-skyring"
+                  } flex items-center justify-center text-xs font-bold text-navy">
+                    ${escapeHtml(initial)}
+                    ${
+                      m.is_focusing_now
+                        ? '<span class="w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 border-white absolute -bottom-0.5 -right-0.5"></span>'
+                        : ""
+                    }
+                  </div>
+                  <div class="min-w-0">
+                    <p class="text-xs font-bold text-navy truncate">
+                      ${escapeHtml(m.username)}${isMe ? ' <span class="text-[10px] font-medium text-coral">(Kamu)</span>' : ""}
+                    </p>
+                    <p class="text-[11px] ${
+                      m.is_focusing_now ? "text-emerald-600 font-medium" : "text-slate-400"
+                    } truncate">
+                      ${m.is_focusing_now ? "Sedang fokus sekarang" : `${m.today_sessions} sesi selesai hari ini`}
+                    </p>
+                  </div>
+                </div>
+                <span class="shrink-0 rounded-full bg-white border border-slate-200 px-2.5 py-1 text-xs font-bold text-navy tabular-nums">
+                  ${formatMinutes(m.today_minutes)}
+                </span>
+              </div>
+            `;
+          })
+          .join("");
+      }
+
+      if (room.is_member) {
+        detailActionBtn.textContent = "Keluar Room";
+        detailActionBtn.className =
+          "flex-1 rounded-full bg-slate-100 hover:bg-red-50 text-coral text-xs font-semibold py-2.5 transition";
+        detailActionBtn.onclick = async () => {
+          await leaveRoom(room.id);
+          openRoomDetail(room.id);
+        };
+      } else {
+        const isFull = room.member_count >= room.max_members;
+        detailActionBtn.textContent = isFull ? "Room Penuh" : "Join Room";
+        detailActionBtn.disabled = isFull;
+        detailActionBtn.className =
+          "flex-1 rounded-full bg-navy hover:bg-navy-dark disabled:opacity-40 text-white text-xs font-semibold py-2.5 transition";
+        detailActionBtn.onclick = async () => {
+          await joinRoom({ room_id: room.id });
+          openRoomDetail(room.id);
+        };
+      }
+    } catch (_) {
+      showToast("Gagal terhubung ke server.", "error");
+      closeDetailModal();
+    }
+  }
+
+  function closeDetailModal() {
+    detailModal.classList.add("hidden");
+    currentDetailRoomId = null;
+  }
+
+  btnCloseDetail.addEventListener("click", closeDetailModal);
+  detailModal.addEventListener("click", (e) => {
+    if (e.target === detailModal) closeDetailModal();
+  });
 
   async function loadRooms(query = "") {
     try {

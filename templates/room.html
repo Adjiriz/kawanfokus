@@ -165,6 +165,82 @@
     </form>
   </div>
 </div>
+
+<!-- Modal: Detail Study Room & Total Fokus Hari Ini Tiap Anggota -->
+<div
+  id="room-detail-modal"
+  class="hidden fixed inset-0 z-50 bg-navy/40 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-4"
+>
+  <div class="w-full max-w-md max-h-[85vh] overflow-y-auto rounded-3xl bg-white p-6 shadow-xl animate-fade-up">
+    <div class="flex items-start justify-between gap-3 mb-4">
+      <div class="min-w-0">
+        <div class="flex items-center gap-2 flex-wrap">
+          <h2 id="detail-room-name" class="text-lg font-bold text-navy truncate">Study Room</h2>
+          <span
+            id="detail-room-type"
+            class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-cream text-navy uppercase"
+          >
+            Public
+          </span>
+        </div>
+        <p id="detail-room-topic" class="text-xs text-slate-500 mt-1"></p>
+      </div>
+      <button
+        id="btn-close-detail-modal"
+        type="button"
+        aria-label="Tutup detail room"
+        class="w-8 h-8 shrink-0 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center text-sm font-semibold transition"
+      >
+        &times;
+      </button>
+    </div>
+
+    <!-- Room Daily Summary Strip -->
+    <div class="grid grid-cols-2 gap-2.5 mb-4">
+      <div class="rounded-2xl bg-cream/70 border border-cream p-3 text-center">
+        <p class="text-[10px] font-medium text-slate-500">Total Fokus Room Hari Ini</p>
+        <p id="detail-room-total" class="text-base font-bold text-navy mt-0.5">0m</p>
+      </div>
+      <div class="rounded-2xl bg-skyring/25 border border-skyring/40 p-3 text-center">
+        <p class="text-[10px] font-medium text-slate-500">Anggota di Room</p>
+        <p id="detail-room-members-count" class="text-base font-bold text-navy mt-0.5">0/10</p>
+      </div>
+    </div>
+
+    <div id="detail-room-code-wrap" class="hidden mb-4 rounded-2xl bg-slate-50 border border-slate-100 px-3.5 py-2.5 flex items-center justify-between">
+      <span class="text-[11px] font-medium text-slate-500">Kode Akses Private</span>
+      <span id="detail-room-code" class="text-xs font-bold tracking-widest text-navy"></span>
+    </div>
+
+    <!-- Member Daily Focus List -->
+    <div class="mb-5">
+      <div class="flex items-center justify-between mb-2.5">
+        <h3 class="text-xs font-bold text-navy">Total Fokus Anggota Hari Ini</h3>
+        <span class="text-[10px] text-slate-400">Pomodoro &middot; Timer &middot; Stopwatch</span>
+      </div>
+      <div id="detail-members-list" class="space-y-2">
+        <p class="text-xs text-slate-400 text-center py-4">Memuat anggota...</p>
+      </div>
+    </div>
+
+    <!-- Footer Actions -->
+    <div class="flex items-center gap-2.5">
+      <a
+        href="/timer"
+        class="flex-1 text-center rounded-full bg-coral hover:opacity-90 text-white text-xs font-semibold py-2.5 transition"
+      >
+        Mulai Fokus
+      </a>
+      <button
+        id="detail-action-btn"
+        type="button"
+        class="flex-1 rounded-full bg-navy hover:bg-navy-dark text-white text-xs font-semibold py-2.5 transition"
+      >
+        Join Room
+      </button>
+    </div>
+  </div>
+</div>
 {% endblock %}
 
 {% block scripts %}
