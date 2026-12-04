@@ -1,4 +1,6 @@
 from datetime import datetime, timedelta, timezone
+import secrets
+import string
 from flask import Flask, jsonify, render_template, request
 from flask_cors import CORS
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -76,8 +78,14 @@ def timer_page():
 
 @app.route("/room", methods=["GET"])
 def room_page():
-    """Halaman Virtual Study Room (placeholder tahap 1)."""
+    """Halaman Virtual Study Room."""
     return render_template("room.html", active_tab="room")
+
+
+@app.route("/challenge", methods=["GET"])
+def challenge_page():
+    """Halaman Weekly Challenges."""
+    return render_template("challenge.html", active_tab="challenge")
 
 
 @app.route("/progress", methods=["GET"])
@@ -704,6 +712,253 @@ def get_progress():
         "week_consistency": week_consistency,
         "achievements": achievements
     })
+
+
+# ==========================================
+# ENDPOINT VIRTUAL STUDY ROOM
+# ==========================================
+
+def _generate_access_code(length=6):
+    alphabet = string.ascii_uppercase + string.digits
+    return "".join(secrets.choice(alphabet) for _ in range(length))
+
+
+@app.route("/api/rooms", methods=["GET"])
+def get_rooms():
+    """Mengambil daftar public study room dan private room yang diikuti pengguna."""
+    user_id = get_request_user_id()
+    query = (request.args.get("q") or "").strip().lower()
+
+    conn = get_db_connection()
+    rows = conn.execute("""
+        SELECT r.id, r.name, r.topic, r.room_type, r.access_code, r.max_members, r.created_by,
+               u.username AS host_name,
+               (SELECT COUNT(*) FROM room_members rm WHERE rm.room_id = r.id) AS member_count,
+               EXISTS(SELECT 1 FROM room_members rm WHERE rm.room_id = r.id AND rm.user_id = ?) AS is_member
+        FROM study_rooms r
+        JOIN users u ON r.created_by = u.id
+        WHERE r.room_type = 'public'
+           OR r.created_by = ?
+           OR EXISTS(SELECT 1 FROM room_members rm WHERE rm.room_id = r.id AND rm.user_id = ?)
+        ORDER BY is_member DESC, r.id ASC
+    """, (user_id, user_id, user_id)).fetchall()
+
+    rooms = []
+    for row in rows:
+        item = dict(row)
+        item["is_member"] = bool(item["is_member"])
+        if query and query not in item["name"].lower() and query not in item["topic"].lower():
+            continue
+
+        members = conn.execute("""
+            SELECT u.id, u.username, rm.current_activity
+            FROM room_members rm
+            JOIN users u ON rm.user_id = u.id
+            WHERE rm.room_id = ?
+            ORDER BY rm.joined_at ASC
+        """, (item["id"],)).fetchall()
+        item["members"] = [dict(m) for m in members]
+        rooms.append(item)
+
+    conn.close()
+    return jsonify({"rooms": rooms})
+
+
+@app.route("/api/rooms", methods=["POST"])
+def create_room():
+    """Membuat Virtual Study Room baru (public atau private)."""
+    data = request.get_json(silent=True) or {}
+    user_id = get_request_user_id(data)
+    name = (data.get("name") or "").strip()
+    topic = (data.get("topic") or "").strip()
+    room_type = (data.get("room_type") or "public").strip().lower()
+
+    if not name or not topic:
+        return jsonify({"error": "Nama room dan topik belajar wajib diisi."}), 400
+
+    if room_type not in ("public", "private"):
+        room_type = "public"
+
+    try:
+        max_members = int(data.get("max_members", 10))
+        max_members = max(2, min(50, max_members))
+    except (TypeError, ValueError):
+        max_members = 10
+
+    access_code = _generate_access_code() if room_type == "private" else None
+
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("""
+        INSERT INTO study_rooms (name, topic, room_type, access_code, max_members, created_by)
+        VALUES (?, ?, ?, ?, ?, ?)
+    """, (name, topic, room_type, access_code, max_members, user_id))
+    room_id = cursor.lastrowid
+
+    # Pembuat room otomatis bergabung
+    cursor.execute("""
+        INSERT OR IGNORE INTO room_members (room_id, user_id, current_activity)
+        VALUES (?, ?, ?)
+    """, (room_id, user_id, f"Belajar {topic}"))
+    conn.commit()
+    conn.close()
+
+    return jsonify({
+        "id": room_id,
+        "name": name,
+        "topic": topic,
+        "room_type": room_type,
+        "access_code": access_code,
+        "max_members": max_members
+    }), 201
+
+
+@app.route("/api/rooms/join", methods=["POST"])
+def join_room():
+    """Bergabung ke study room via room_id (public) atau access_code (private)."""
+    data = request.get_json(silent=True) or {}
+    user_id = get_request_user_id(data)
+    room_id = data.get("room_id")
+    access_code = (data.get("access_code") or "").strip().upper()
+    activity = (data.get("current_activity") or "Sedang fokus belajar").strip()
+
+    conn = get_db_connection()
+    if access_code:
+        room = conn.execute(
+            "SELECT * FROM study_rooms WHERE UPPER(access_code) = ?",
+            (access_code,)
+        ).fetchone()
+    elif room_id:
+        room = conn.execute(
+            "SELECT * FROM study_rooms WHERE id = ?",
+            (room_id,)
+        ).fetchone()
+    else:
+        conn.close()
+        return jsonify({"error": "Masukkan room_id atau kode akses room."}), 400
+
+    if not room:
+        conn.close()
+        return jsonify({"error": "Study room tidak ditemukan."}), 404
+
+    if room["room_type"] == "private" and not access_code and room["created_by"] != user_id:
+        conn.close()
+        return jsonify({"error": "Room ini bersifat private. Gunakan kode akses untuk bergabung."}), 403
+
+    existing = conn.execute(
+        "SELECT id FROM room_members WHERE room_id = ? AND user_id = ?",
+        (room["id"], user_id)
+    ).fetchone()
+
+    if not existing:
+        count_row = conn.execute(
+            "SELECT COUNT(*) AS cnt FROM room_members WHERE room_id = ?",
+            (room["id"],)
+        ).fetchone()
+        if count_row["cnt"] >= room["max_members"]:
+            conn.close()
+            return jsonify({"error": "Study room sudah penuh."}), 409
+
+        conn.execute("""
+            INSERT INTO room_members (room_id, user_id, current_activity)
+            VALUES (?, ?, ?)
+        """, (room["id"], user_id, activity))
+        conn.commit()
+
+    conn.close()
+    return jsonify({"message": f"Berhasil bergabung ke room {room['name']}!", "room_id": room["id"]})
+
+
+@app.route("/api/rooms/<int:room_id>/leave", methods=["POST"])
+def leave_room(room_id):
+    """Keluar dari study room."""
+    user_id = get_request_user_id()
+    conn = get_db_connection()
+    conn.execute(
+        "DELETE FROM room_members WHERE room_id = ? AND user_id = ?",
+        (room_id, user_id)
+    )
+    conn.commit()
+    conn.close()
+    return jsonify({"message": "Berhasil keluar dari room.", "room_id": room_id})
+
+
+# ==========================================
+# ENDPOINT WEEKLY CHALLENGES
+# ==========================================
+
+@app.route("/api/challenges", methods=["GET"])
+def get_challenges():
+    """Mengambil daftar Weekly Challenges beserta progres minggu ini."""
+    user_id = get_request_user_id()
+    today = datetime.now().date()
+    monday = today - timedelta(days=today.weekday())
+
+    conn = get_db_connection()
+    session_stats = conn.execute("""
+        SELECT COUNT(*) AS sessions,
+               COALESCE(SUM(duration_minutes), 0) AS minutes
+        FROM focus_sessions
+        WHERE user_id = ? AND status = 'completed'
+          AND date(started_at, 'localtime') >= ?
+    """, (user_id, monday.isoformat())).fetchone()
+
+    goal_stats = conn.execute("""
+        SELECT COUNT(*) AS done_goals
+        FROM goals
+        WHERE user_id = ? AND status = 'done'
+    """, (user_id,)).fetchone()
+
+    rows = conn.execute("""
+        SELECT c.id, c.title, c.description, c.metric, c.target_value, c.reward_label,
+               EXISTS(SELECT 1 FROM user_challenges uc WHERE uc.challenge_id = c.id AND uc.user_id = ?) AS joined
+        FROM challenges c
+        ORDER BY c.id ASC
+    """, (user_id,)).fetchall()
+    conn.close()
+
+    metric_values = {
+        "sessions": session_stats["sessions"] if session_stats else 0,
+        "minutes": session_stats["minutes"] if session_stats else 0,
+        "goals": goal_stats["done_goals"] if goal_stats else 0,
+    }
+
+    challenges_list = []
+    for row in rows:
+        item = dict(row)
+        current = metric_values.get(item["metric"], 0)
+        target = item["target_value"]
+        pct = min(100, round((current / target) * 100)) if target > 0 else 0
+        item["joined"] = bool(item["joined"])
+        item["current"] = min(current, target)
+        item["percent"] = pct
+        item["completed"] = current >= target
+        challenges_list.append(item)
+
+    return jsonify({"challenges": challenges_list})
+
+
+@app.route("/api/challenges/<int:challenge_id>/join", methods=["POST"])
+def join_challenge(challenge_id):
+    """Mendaftarkan pengguna ke salah satu Weekly Challenge."""
+    user_id = get_request_user_id()
+    conn = get_db_connection()
+    challenge = conn.execute(
+        "SELECT id, title FROM challenges WHERE id = ?",
+        (challenge_id,)
+    ).fetchone()
+
+    if not challenge:
+        conn.close()
+        return jsonify({"error": "Challenge tidak ditemukan."}), 404
+
+    conn.execute(
+        "INSERT OR IGNORE INTO user_challenges (user_id, challenge_id) VALUES (?, ?)",
+        (user_id, challenge_id)
+    )
+    conn.commit()
+    conn.close()
+    return jsonify({"message": f"Berhasil mengikuti challenge '{challenge['title']}'!", "challenge_id": challenge_id})
 
 
 if __name__ == "__main__":

@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% set show_bottom_nav = true %}
+
+{% block title %}Challenge — KawanFokus{% endblock %}
+
+{% block content %}
+<main class="flex-1 px-6 pt-10 pb-28 space-y-5 animate-fade-up">
+  <!-- Header -->
+  <header>
+    <h1 class="text-2xl font-bold text-navy tracking-tight">Challenge</h1>
+    <p class="text-xs text-slate-400 mt-0.5">Selesaikan tantangan mingguan untuk menjaga konsistensi</p>
+  </header>
+
+  <!-- Sub-tabs: Room | Challenge | Social -->
+  {% include "components/community_tabs.html" %}
+
+  <!-- Weekly Challenges Section (Figma Row 3 col 2) -->
+  <section class="space-y-3.5">
+    <div class="flex items-center justify-between">
+      <h2 class="text-base font-bold text-navy">Weekly Challenges</h2>
+      <span class="text-[11px] font-semibold text-coral bg-coral/10 px-2.5 py-1 rounded-full">
+        Minggu Ini
+      </span>
+    </div>
+
+    <div id="challenges-container" class="space-y-3.5">
+      <p class="text-xs text-slate-400 text-center py-8">Memuat tantangan mingguan...</p>
+    </div>
+  </section>
+</main>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/challenge.js') }}"></script>
+{% endblock %}
