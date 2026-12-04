@@ -62,6 +62,12 @@ def home_page():
     return render_template("home.html", active_tab="home")
 
 
+@app.route("/target", methods=["GET"])
+def target_page():
+    """Halaman Your Target (daftar mata kuliah & target belajar)."""
+    return render_template("target.html", active_tab="target")
+
+
 @app.route("/timer", methods=["GET"])
 def timer_page():
     """Halaman Focus Timer (placeholder tahap 1)."""
@@ -223,6 +229,26 @@ def create_course():
     return jsonify({"id": new_id, "name": name}), 201
 
 
+@app.route("/api/courses/<int:course_id>", methods=["DELETE"])
+def delete_course(course_id):
+    """Menghapus mata kuliah beserta target belajar di dalamnya."""
+    user_id = get_request_user_id()
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute(
+        "DELETE FROM courses WHERE id = ? AND user_id = ?",
+        (course_id, user_id)
+    )
+    conn.commit()
+    deleted = cursor.rowcount
+    conn.close()
+
+    if deleted == 0:
+        return jsonify({"error": "Mata kuliah tidak ditemukan."}), 404
+
+    return jsonify({"message": "Mata kuliah dihapus.", "id": course_id})
+
+
 # ==========================================
 # ENDPOINT TARGET BELAJAR (PERSONAL GOALS)
 # ==========================================
@@ -318,6 +344,26 @@ def update_goal_status(goal_id):
         return jsonify({"error": "Target belajar tidak ditemukan."}), 404
 
     return jsonify({"id": goal_id, "status": new_status})
+
+
+@app.route("/api/goals/<int:goal_id>", methods=["DELETE"])
+def delete_goal(goal_id):
+    """Menghapus target belajar milik pengguna."""
+    user_id = get_request_user_id()
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute(
+        "DELETE FROM goals WHERE id = ? AND user_id = ?",
+        (goal_id, user_id)
+    )
+    conn.commit()
+    deleted = cursor.rowcount
+    conn.close()
+
+    if deleted == 0:
+        return jsonify({"error": "Target belajar tidak ditemukan."}), 404
+
+    return jsonify({"message": "Target belajar dihapus.", "id": goal_id})
 
 
 # ==========================================
