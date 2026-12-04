@@ -96,7 +96,7 @@ def progress_page():
 
 @app.route("/social", methods=["GET"])
 def social_page():
-    """Halaman Social & Active Friends (placeholder tahap 1)."""
+    """Halaman Social & Active Friends."""
     return render_template("social.html", active_tab="social")
 
 
@@ -959,6 +959,183 @@ def join_challenge(challenge_id):
     conn.commit()
     conn.close()
     return jsonify({"message": f"Berhasil mengikuti challenge '{challenge['title']}'!", "challenge_id": challenge_id})
+
+
+# ==========================================
+# ENDPOINT SOCIAL & PERTEMANAN (FRIENDS)
+# ==========================================
+
+@app.route("/api/social", methods=["GET"])
+def get_social():
+    """Mengambil daftar teman (Online/Offline), permintaan pertemanan masuk, dan saran teman."""
+    user_id = get_request_user_id()
+    query = (request.args.get("q") or "").strip().lower()
+
+    conn = get_db_connection()
+
+    # 1. Teman yang sudah accepted
+    friend_rows = conn.execute("""
+        SELECT u.id, u.username, u.current_streak,
+               (SELECT r.name FROM room_members rm JOIN study_rooms r ON rm.room_id = r.id
+                WHERE rm.user_id = u.id ORDER BY rm.joined_at DESC LIMIT 1) AS active_room,
+               (SELECT rm.current_activity FROM room_members rm
+                WHERE rm.user_id = u.id ORDER BY rm.joined_at DESC LIMIT 1) AS room_activity,
+               EXISTS(SELECT 1 FROM focus_sessions fs WHERE fs.user_id = u.id AND fs.status = 'running') AS in_focus
+        FROM friendships f
+        JOIN users u ON (
+            (f.requester_id = ? AND u.id = f.addressee_id)
+            OR (f.addressee_id = ? AND u.id = f.requester_id)
+        )
+        WHERE f.status = 'accepted'
+        ORDER BY u.username ASC
+    """, (user_id, user_id)).fetchall()
+
+    online_friends = []
+    offline_friends = []
+    for row in friend_rows:
+        item = dict(row)
+        if query and query not in item["username"].lower():
+            continue
+        is_online = bool(item["active_room"] or item["in_focus"])
+        if is_online:
+            status_text = (
+                f"Di Room {item['active_room']}"
+                if item["active_room"]
+                else "Sedang Focus Timer"
+            )
+            online_friends.append({
+                "id": item["id"],
+                "username": item["username"],
+                "current_streak": item["current_streak"] or 0,
+                "status_text": status_text
+            })
+        else:
+            offline_friends.append({
+                "id": item["id"],
+                "username": item["username"],
+                "current_streak": item["current_streak"] or 0,
+                "status_text": f"Streak {item['current_streak'] or 0} hari"
+            })
+
+    # 2. Permintaan pertemanan masuk (pending)
+    req_rows = conn.execute("""
+        SELECT f.id AS friendship_id, u.id AS user_id, u.username, u.current_streak
+        FROM friendships f
+        JOIN users u ON u.id = f.requester_id
+        WHERE f.addressee_id = ? AND f.status = 'pending'
+        ORDER BY f.created_at DESC
+    """, (user_id,)).fetchall()
+    incoming_requests = [
+        dict(r) for r in req_rows
+        if not query or query in r["username"].lower()
+    ]
+
+    # 3. Pengguna lain yang belum berteman (Discover)
+    discover_rows = conn.execute("""
+        SELECT u.id, u.username, u.current_streak
+        FROM users u
+        WHERE u.id != ?
+          AND NOT EXISTS (
+              SELECT 1 FROM friendships f
+              WHERE ((f.requester_id = ? AND f.addressee_id = u.id)
+                  OR (f.addressee_id = ? AND f.requester_id = u.id))
+                AND f.status IN ('accepted', 'pending')
+          )
+        ORDER BY u.username ASC
+        LIMIT 10
+    """, (user_id, user_id, user_id)).fetchall()
+    discover = [
+        dict(r) for r in discover_rows
+        if not query or query in r["username"].lower()
+    ]
+
+    conn.close()
+    return jsonify({
+        "online_friends": online_friends,
+        "offline_friends": offline_friends,
+        "incoming_requests": incoming_requests,
+        "discover": discover
+    })
+
+
+@app.route("/api/friends/request", methods=["POST"])
+def send_friend_request():
+    """Mengirim permintaan pertemanan ke pengguna lain."""
+    data = request.get_json(silent=True) or {}
+    user_id = get_request_user_id(data)
+    target_id = data.get("target_user_id")
+
+    if not target_id:
+        return jsonify({"error": "ID pengguna tujuan wajib diisi."}), 400
+
+    try:
+        target_id = int(target_id)
+    except (TypeError, ValueError):
+        return jsonify({"error": "ID pengguna tujuan tidak valid."}), 400
+
+    if target_id == user_id:
+        return jsonify({"error": "Tidak bisa menambahkan diri sendiri sebagai teman."}), 400
+
+    conn = get_db_connection()
+    target = conn.execute("SELECT id, username FROM users WHERE id = ?", (target_id,)).fetchone()
+    if not target:
+        conn.close()
+        return jsonify({"error": "Pengguna tidak ditemukan."}), 404
+
+    existing = conn.execute("""
+        SELECT id, status FROM friendships
+        WHERE (requester_id = ? AND addressee_id = ?)
+           OR (requester_id = ? AND addressee_id = ?)
+    """, (user_id, target_id, target_id, user_id)).fetchone()
+
+    if existing:
+        if existing["status"] == "accepted":
+            conn.close()
+            return jsonify({"error": "Kalian sudah berteman."}), 409
+        if existing["status"] == "pending":
+            conn.close()
+            return jsonify({"error": "Permintaan pertemanan sudah terkirim."}), 409
+        conn.execute(
+            "UPDATE friendships SET requester_id = ?, addressee_id = ?, status = 'pending' WHERE id = ?",
+            (user_id, target_id, existing["id"])
+        )
+    else:
+        conn.execute(
+            "INSERT INTO friendships (requester_id, addressee_id, status) VALUES (?, ?, 'pending')",
+            (user_id, target_id)
+        )
+
+    conn.commit()
+    conn.close()
+    return jsonify({"message": f"Permintaan pertemanan dikirim ke {target['username']}!"}), 201
+
+
+@app.route("/api/friends/<int:friendship_id>", methods=["PATCH"])
+def respond_friend_request(friendship_id):
+    """Menerima ('accept') atau menolak ('reject') permintaan pertemanan masuk."""
+    data = request.get_json(silent=True) or {}
+    user_id = get_request_user_id(data)
+    action = (data.get("action") or "").strip().lower()
+
+    if action not in ("accept", "reject"):
+        return jsonify({"error": "Action harus 'accept' atau 'reject'."}), 400
+
+    new_status = "accepted" if action == "accept" else "rejected"
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("""
+        UPDATE friendships
+        SET status = ?
+        WHERE id = ? AND addressee_id = ? AND status = 'pending'
+    """, (new_status, friendship_id, user_id))
+    conn.commit()
+    updated = cursor.rowcount
+    conn.close()
+
+    if updated == 0:
+        return jsonify({"error": "Permintaan pertemanan tidak ditemukan."}), 404
+
+    return jsonify({"id": friendship_id, "status": new_status})
 
 
 if __name__ == "__main__":

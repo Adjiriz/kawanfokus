@@ -121,10 +121,34 @@ def init_db():
         )
     """)
 
+    # 9. Tabel Pertemanan (Social & Friend Requests)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS friendships (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            requester_id INTEGER NOT NULL,
+            addressee_id INTEGER NOT NULL,
+            status TEXT DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'rejected')),
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(requester_id, addressee_id),
+            FOREIGN KEY (requester_id) REFERENCES users (id) ON DELETE CASCADE,
+            FOREIGN KEY (addressee_id) REFERENCES users (id) ON DELETE CASCADE
+        )
+    """)
+
     # Buat 1 akun dummy awal agar bisa langsung dipakai mengetes fitur tanpa bikin halaman login dulu
     cursor.execute("""
         INSERT OR IGNORE INTO users (id, username, email, password_hash)
         VALUES (1, 'mahasiswa_demo', 'demo@kawanfokus.id', 'demo123')
+    """)
+
+    # Seed beberapa teman kampus demo agar halaman Social & Study Room langsung hidup
+    cursor.execute("""
+        INSERT OR IGNORE INTO users (id, username, email, password_hash, current_streak)
+        VALUES
+            (2, 'nadia_cs', 'nadia@kawanfokus.id', 'demo123', 4),
+            (3, 'bima_mtk', 'bima@kawanfokus.id', 'demo123', 2),
+            (4, 'rara_si', 'rara@kawanfokus.id', 'demo123', 5),
+            (5, 'farhan_ti', 'farhan@kawanfokus.id', 'demo123', 1)
     """)
 
     # Seed Study Room awal sesuai desain Figma
@@ -143,6 +167,19 @@ def init_db():
             (1, 'Sprint 5 Sesi Fokus', 'Selesaikan 5 sesi Focus Timer minggu ini', 'sessions', 5, '+50 XP'),
             (2, 'Target 120 Menit Belajar', 'Kumpulkan total 120 menit durasi fokus minggu ini', 'minutes', 120, '+100 XP'),
             (3, 'Selesaikan 3 Target Kuliah', 'Tandai 3 target belajar sebagai Done', 'goals', 3, '+75 XP')
+    """)
+
+    # Seed relasi pertemanan & kehadiran room untuk demo
+    cursor.execute("""
+        INSERT OR IGNORE INTO friendships (id, requester_id, addressee_id, status)
+        VALUES
+            (1, 1, 2, 'accepted'),
+            (2, 1, 3, 'accepted'),
+            (3, 4, 1, 'pending')
+    """)
+    cursor.execute("""
+        INSERT OR IGNORE INTO room_members (room_id, user_id, current_activity)
+        VALUES (1, 2, 'Belajar Integral Bab 4')
     """)
 
     conn.commit()

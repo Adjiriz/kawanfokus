@@ -4,24 +4,72 @@
 {% block title %}Social — KawanFokus{% endblock %}
 
 {% block content %}
-<main class="flex-1 px-6 pt-12 pb-28 flex flex-col items-center justify-center text-center animate-fade-up">
-  <div class="w-20 h-20 rounded-3xl bg-cream border-2 border-skyring flex items-center justify-center mb-5">
-    <svg class="w-10 h-10 text-navy" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
-      <path stroke-linecap="round" stroke-linejoin="round" d="M16 19v-1.5A3.5 3.5 0 0 0 12.5 14h-5A3.5 3.5 0 0 0 4 17.5V19M10 10.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM20 19v-1.5a3.5 3.5 0 0 0-2.5-3.35M15.5 3.85a3.5 3.5 0 0 1 0 6.8" />
+<main class="flex-1 px-6 pt-10 pb-28 space-y-5 animate-fade-up">
+  <!-- Header -->
+  <header>
+    <h1 class="text-2xl font-bold text-navy tracking-tight">Social</h1>
+    <p class="text-xs text-slate-400 mt-0.5">Lihat teman yang sedang belajar dan kelola pertemanan</p>
+  </header>
+
+  <!-- Search Input -->
+  <div class="relative">
+    <svg
+      class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      viewBox="0 0 24 24"
+    >
+      <circle cx="11" cy="11" r="7" />
+      <path stroke-linecap="round" d="M20 20l-3.5-3.5" />
     </svg>
+    <input
+      id="social-search"
+      type="search"
+      placeholder="Cari teman atau username..."
+      class="w-full rounded-full border border-slate-200 bg-slate-50/70 pl-10 pr-4 py-2.5 text-xs text-navy placeholder:text-slate-400 focus:border-skyring focus:bg-white focus:outline-none transition"
+    />
   </div>
-  <span class="text-[11px] font-medium uppercase tracking-wider text-coral bg-red-50 px-3 py-1 rounded-full mb-3">
-    Coming Soon
-  </span>
-  <h1 class="text-2xl font-bold text-navy">Social &amp; Friends</h1>
-  <p class="text-sm text-slate-500 mt-2 max-w-[260px]">
-    Pantau teman yang sedang aktif belajar dan ikuti tantangan kolaboratif pada tahap pengembangan berikutnya.
-  </p>
-  <a
-    href="/home"
-    class="mt-7 rounded-full bg-navy hover:bg-navy-dark text-white text-xs font-medium px-6 py-3 transition-colors"
-  >
-    Kembali ke Home
-  </a>
+
+  <!-- Sub-tabs: Room | Challenge | Social -->
+  {% include "components/community_tabs.html" %}
+
+  <!-- Section 1: Online Friends (Figma Row 3 col 3) -->
+  <section class="space-y-3">
+    <div class="flex items-center justify-between">
+      <h2 class="text-sm font-bold text-navy">Online</h2>
+      <span id="online-count" class="text-[11px] font-semibold text-emerald-600">0 aktif</span>
+    </div>
+    <div id="online-list" class="space-y-2.5">
+      <p class="text-xs text-slate-400">Memuat teman online...</p>
+    </div>
+  </section>
+
+  <!-- Section 2: Friend Request (Figma: Accept Navy pill & Reject) -->
+  <section id="requests-section" class="space-y-3">
+    <div class="flex items-center justify-between">
+      <h2 class="text-sm font-bold text-navy">Friend Request</h2>
+      <span id="requests-count" class="text-[11px] font-semibold text-coral">0</span>
+    </div>
+    <div id="requests-list" class="space-y-2.5"></div>
+  </section>
+
+  <!-- Section 3: Offline Friends -->
+  <section class="space-y-3">
+    <h2 class="text-sm font-bold text-navy">Offline</h2>
+    <div id="offline-list" class="space-y-2.5">
+      <p class="text-xs text-slate-400">Memuat daftar teman...</p>
+    </div>
+  </section>
+
+  <!-- Section 4: Discover / Tambah Teman -->
+  <section id="discover-section" class="space-y-3 pt-2 border-t border-slate-100">
+    <h2 class="text-sm font-bold text-navy">Temukan Teman</h2>
+    <div id="discover-list" class="space-y-2.5"></div>
+  </section>
 </main>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/social.js') }}"></script>
 {% endblock %}
