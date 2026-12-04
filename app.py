@@ -569,6 +569,82 @@ def update_session(session_id):
     })
 
 
+@app.route("/api/timer/settings", methods=["GET"])
+def get_timer_settings():
+    """Mengambil preferensi mode & durasi timer yang tersimpan pada akun pengguna."""
+    user_id = get_request_user_id()
+    conn = get_db_connection()
+    row = conn.execute("""
+        SELECT preferred_mode, pomo_focus, pomo_short, pomo_long, pomo_cycles, custom_minutes
+        FROM user_timer_settings
+        WHERE user_id = ?
+    """, (user_id,)).fetchone()
+    conn.close()
+
+    if not row:
+        return jsonify({
+            "preferred_mode": "pomodoro",
+            "pomo_focus": 25,
+            "pomo_short": 5,
+            "pomo_long": 15,
+            "pomo_cycles": 4,
+            "custom_minutes": 45
+        })
+
+    return jsonify(dict(row))
+
+
+@app.route("/api/timer/settings", methods=["PUT"])
+def save_timer_settings():
+    """Menyimpan preferensi mode & durasi timer ke akun pengguna."""
+    data = request.get_json(silent=True) or {}
+    user_id = get_request_user_id(data)
+
+    preferred_mode = (data.get("preferred_mode") or "pomodoro").strip().lower()
+    if preferred_mode not in ("pomodoro", "custom", "stopwatch"):
+        preferred_mode = "pomodoro"
+
+    def _clamp(val, min_v, max_v, fallback):
+        try:
+            num = int(val)
+            return max(min_v, min(max_v, num))
+        except (TypeError, ValueError):
+            return fallback
+
+    pomo_focus = _clamp(data.get("pomo_focus"), 1, 120, 25)
+    pomo_short = _clamp(data.get("pomo_short"), 1, 60, 5)
+    pomo_long = _clamp(data.get("pomo_long"), 1, 60, 15)
+    pomo_cycles = _clamp(data.get("pomo_cycles"), 2, 10, 4)
+    custom_minutes = _clamp(data.get("custom_minutes"), 5, 180, 45)
+
+    conn = get_db_connection()
+    conn.execute("""
+        INSERT INTO user_timer_settings (
+            user_id, preferred_mode, pomo_focus, pomo_short, pomo_long, pomo_cycles, custom_minutes, updated_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+        ON CONFLICT(user_id) DO UPDATE SET
+            preferred_mode = excluded.preferred_mode,
+            pomo_focus = excluded.pomo_focus,
+            pomo_short = excluded.pomo_short,
+            pomo_long = excluded.pomo_long,
+            pomo_cycles = excluded.pomo_cycles,
+            custom_minutes = excluded.custom_minutes,
+            updated_at = CURRENT_TIMESTAMP
+    """, (user_id, preferred_mode, pomo_focus, pomo_short, pomo_long, pomo_cycles, custom_minutes))
+    conn.commit()
+    conn.close()
+
+    return jsonify({
+        "preferred_mode": preferred_mode,
+        "pomo_focus": pomo_focus,
+        "pomo_short": pomo_short,
+        "pomo_long": pomo_long,
+        "pomo_cycles": pomo_cycles,
+        "custom_minutes": custom_minutes
+    })
+
+
 # ==========================================
 # ENDPOINT PROGRESS, STATISTIK & ACHIEVEMENT
 # ==========================================
@@ -764,6 +840,73 @@ def get_rooms():
 
     conn.close()
     return jsonify({"rooms": rooms})
+
+
+@app.route("/api/rooms/<int:room_id>", methods=["GET"])
+def get_room_detail(room_id):
+    """Mengambil detail room beserta total fokus hari ini (semua mode) untuk setiap anggota."""
+    user_id = get_request_user_id()
+    today_str = datetime.now().strftime("%Y-%m-%d")
+
+    conn = get_db_connection()
+    room = conn.execute("""
+        SELECT r.id, r.name, r.topic, r.room_type, r.access_code, r.max_members, r.created_by,
+               u.username AS host_name,
+               EXISTS(SELECT 1 FROM room_members rm WHERE rm.room_id = r.id AND rm.user_id = ?) AS is_member
+        FROM study_rooms r
+        JOIN users u ON r.created_by = u.id
+        WHERE r.id = ?
+    """, (user_id, room_id)).fetchone()
+
+    if not room:
+        conn.close()
+        return jsonify({"error": "Study room tidak ditemukan."}), 404
+
+    room_dict = dict(room)
+    room_dict["is_member"] = bool(room_dict["is_member"])
+    if room_dict["room_type"] == "private" and not room_dict["is_member"] and room_dict["created_by"] != user_id:
+        conn.close()
+        return jsonify({"error": "Akses ditolak untuk private room ini."}), 403
+
+    member_rows = conn.execute("""
+        SELECT u.id, u.username, u.current_streak, rm.current_activity,
+               COALESCE((
+                   SELECT SUM(fs.duration_minutes)
+                   FROM focus_sessions fs
+                   WHERE fs.user_id = u.id
+                     AND fs.status = 'completed'
+                     AND date(fs.started_at, 'localtime') = ?
+               ), 0) AS today_minutes,
+               COALESCE((
+                   SELECT COUNT(*)
+                   FROM focus_sessions fs
+                   WHERE fs.user_id = u.id
+                     AND fs.status = 'completed'
+                     AND date(fs.started_at, 'localtime') = ?
+               ), 0) AS today_sessions,
+               EXISTS(
+                   SELECT 1 FROM focus_sessions fs
+                   WHERE fs.user_id = u.id AND fs.status = 'running'
+               ) AS is_focusing_now
+        FROM room_members rm
+        JOIN users u ON rm.user_id = u.id
+        WHERE rm.room_id = ?
+        ORDER BY today_minutes DESC, is_focusing_now DESC, u.username ASC
+    """, (today_str, today_str, room_id)).fetchall()
+    conn.close()
+
+    members = []
+    total_room_minutes = 0
+    for m in member_rows:
+        md = dict(m)
+        md["is_focusing_now"] = bool(md["is_focusing_now"])
+        total_room_minutes += md["today_minutes"] or 0
+        members.append(md)
+
+    room_dict["member_count"] = len(members)
+    room_dict["total_room_minutes_today"] = total_room_minutes
+    room_dict["members"] = members
+    return jsonify(room_dict)
 
 
 @app.route("/api/rooms", methods=["POST"])

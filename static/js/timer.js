@@ -62,7 +62,7 @@
   };
 
   // DOM elements
-  const modeTabs = document.querySelectorAll(".mode-tab");
+  const modeSelect = document.getElementById("mode-select");
   const goalSelect = document.getElementById("goal-select");
   const ringSection = document.getElementById("ring-section");
   const stopwatchSection = document.getElementById("stopwatch-section");
@@ -162,13 +162,8 @@
   }
 
   function renderUI() {
-    modeTabs.forEach((tab) => {
-      const isActive = tab.dataset.mode === state.mode;
-      tab.setAttribute("aria-selected", String(isActive));
-      tab.className = isActive
-        ? "mode-tab rounded-full py-2 text-xs font-semibold transition-all bg-pinkring text-navy shadow-sm"
-        : "mode-tab rounded-full py-2 text-xs font-medium transition-all text-slate-500 hover:text-navy";
-    });
+    modeSelect.value = state.mode;
+    modeSelect.disabled = state.isRunning;
 
     const isStopwatch = state.mode === "stopwatch";
     ringSection.classList.toggle("hidden", isStopwatch);
@@ -546,15 +541,67 @@
     syncFromStore();
   }
 
+  let saveSettingsTimer = null;
+
+  function persistAccountSettings() {
+    savePomoSettings(state.pomoSettings);
+    clearTimeout(saveSettingsTimer);
+    saveSettingsTimer = setTimeout(async () => {
+      try {
+        await fetch("/api/timer/settings", {
+          method: "PUT",
+          headers: KFAuth.getHeaders(),
+          body: JSON.stringify({
+            preferred_mode: state.mode,
+            pomo_focus: state.pomoSettings.focus,
+            pomo_short: state.pomoSettings.short,
+            pomo_long: state.pomoSettings.long,
+            pomo_cycles: state.pomoSettings.cycles,
+            custom_minutes: state.customMinutes,
+          }),
+        });
+      } catch (_) {
+        // Tetap aman karena sudah tersimpan di cache lokal
+      }
+    }, 300);
+  }
+
+  async function loadAccountSettings() {
+    try {
+      const res = await fetch("/api/timer/settings", { headers: KFAuth.getHeaders() });
+      if (!res.ok) return;
+      const s = await res.json();
+      state.pomoSettings = {
+        focus: clampSetting("focus", s.pomo_focus),
+        short: clampSetting("short", s.pomo_short),
+        long: clampSetting("long", s.pomo_long),
+        cycles: clampSetting("cycles", s.pomo_cycles),
+      };
+      state.customMinutes = Math.max(5, Math.min(180, parseInt(s.custom_minutes, 10) || 45));
+      savePomoSettings(state.pomoSettings);
+      syncPomoInputsUI();
+      highlightCustomChip();
+
+      if (!state.isRunning) {
+        if (["pomodoro", "custom", "stopwatch"].includes(s.preferred_mode)) {
+          state.mode = s.preferred_mode;
+        }
+        resetClockToModeDefaults();
+      }
+    } catch (_) {
+      // Gunakan fallback localStorage jika offline
+    }
+  }
+
   function updatePomoSetting(key, newVal) {
     if (state.isRunning) return;
     state.pomoSettings[key] = clampSetting(key, newVal);
     if (state.pomoCompletedInCycle >= state.pomoSettings.cycles) {
       state.pomoCompletedInCycle = 0;
     }
-    savePomoSettings(state.pomoSettings);
     syncPomoInputsUI();
     resetClockToModeDefaults();
+    persistAccountSettings();
   }
 
   // Event Listeners — Pomodoro Settings (+ / - dan input angka langsung)
@@ -580,18 +627,16 @@
     showToast("Siklus Pomodoro direset ke Fokus 1.", "info");
   });
 
-  // Event Listeners — Mode & Custom Timer
-  modeTabs.forEach((tab) => {
-    tab.addEventListener("click", () => {
-      const nextMode = tab.dataset.mode;
-      if (nextMode === state.mode) return;
-      if (state.isRunning) {
-        showToast("Hentikan sesi yang sedang berjalan dulu.", "info");
-        return;
-      }
-      state.mode = nextMode;
-      resetClockToModeDefaults();
-    });
+  // Event Listeners — Mode Dropdown & Custom Timer
+  modeSelect.addEventListener("change", () => {
+    if (state.isRunning) {
+      modeSelect.value = state.mode;
+      showToast("Hentikan sesi yang sedang berjalan dulu.", "info");
+      return;
+    }
+    state.mode = modeSelect.value;
+    resetClockToModeDefaults();
+    persistAccountSettings();
   });
 
   customChips.forEach((chip) => {
@@ -600,6 +645,7 @@
       state.customMinutes = Number(chip.dataset.customMinutes);
       highlightCustomChip();
       resetClockToModeDefaults();
+      persistAccountSettings();
     });
   });
 
@@ -608,6 +654,7 @@
     state.customMinutes = Math.max(5, state.customMinutes - 5);
     highlightCustomChip();
     resetClockToModeDefaults();
+    persistAccountSettings();
   });
 
   btnPlus.addEventListener("click", () => {
@@ -615,6 +662,7 @@
     state.customMinutes = Math.min(180, state.customMinutes + 5);
     highlightCustomChip();
     resetClockToModeDefaults();
+    persistAccountSettings();
   });
 
   btnStart.addEventListener("click", startSession);
@@ -633,6 +681,7 @@
   if (!restoreActiveTimerIfAny()) {
     resetClockToModeDefaults();
   }
+  loadAccountSettings();
   loadGoals();
   loadTodayStats();
 })();

@@ -135,6 +135,21 @@ def init_db():
         )
     """)
 
+    # 10. Tabel Pengaturan Timer per Akun (Pomodoro, Custom Timer, Stopwatch)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS user_timer_settings (
+            user_id INTEGER PRIMARY KEY,
+            preferred_mode TEXT DEFAULT 'pomodoro' CHECK (preferred_mode IN ('pomodoro', 'custom', 'stopwatch')),
+            pomo_focus INTEGER DEFAULT 25,
+            pomo_short INTEGER DEFAULT 5,
+            pomo_long INTEGER DEFAULT 15,
+            pomo_cycles INTEGER DEFAULT 4,
+            custom_minutes INTEGER DEFAULT 45,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+        )
+    """)
+
     # Buat 1 akun dummy awal agar bisa langsung dipakai mengetes fitur tanpa bikin halaman login dulu
     cursor.execute("""
         INSERT OR IGNORE INTO users (id, username, email, password_hash)
