@@ -1,0 +1,480 @@
+{% extends "base.html" %}
+{% set show_bottom_nav = true %}
+
+{% block title %}Home — KawanFokus{% endblock %}
+
+{% block content %}
+<main class="flex-1 px-6 pt-10 pb-28 space-y-7 animate-fade-up">
+  <!-- Header: Date, Greeting, Avatar -->
+  <header class="flex items-center justify-between gap-3">
+    <div class="min-w-0">
+      <p id="today-date" class="text-xs text-slate-500 font-normal">Thursday, December 4</p>
+      <h1 id="user-greeting" class="text-2xl font-bold text-navy leading-snug truncate mt-0.5">
+        Good Morning, User!
+      </h1>
+    </div>
+
+    <!-- User Avatar + Quick Logout Menu -->
+    <div class="relative shrink-0">
+      <button
+        id="avatar-btn"
+        type="button"
+        aria-label="Profil Pengguna"
+        class="w-12 h-12 rounded-full border-2 border-skyring p-0.5 flex items-center justify-center focus:outline-none focus:ring-2 focus:ring-skyring/50 transition"
+      >
+        <span
+          id="avatar-initial"
+          class="w-full h-full rounded-full bg-cream flex items-center justify-center text-navy font-semibold text-sm"
+        >
+          U
+        </span>
+      </button>
+
+      <!-- Profile Popover -->
+      <div
+        id="profile-menu"
+        class="hidden absolute right-0 mt-2 w-48 rounded-2xl bg-white border border-slate-100 shadow-lg p-3 z-30"
+      >
+        <p id="menu-username" class="text-xs font-semibold text-navy truncate">User</p>
+        <p id="menu-email" class="text-[11px] text-slate-400 truncate mb-2.5">user@kampus.ac.id</p>
+        <button
+          id="logout-btn"
+          type="button"
+          class="w-full text-left px-3 py-2 rounded-xl text-xs font-medium text-coral hover:bg-red-50 transition-colors"
+        >
+          Log out
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Section 1: Your Consistency -->
+  <section aria-labelledby="consistency-heading">
+    <div class="flex items-center justify-between mb-3.5">
+      <h2 id="consistency-heading" class="text-[17px] font-medium text-navy">Your Consistency</h2>
+      <span id="session-status-badge" class="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-500 bg-slate-50 border border-slate-100 px-2.5 py-1 rounded-full">
+        <span class="w-2 h-2 rounded-full bg-skyring"></span>
+        <span>Siap Fokus</span>
+      </span>
+    </div>
+
+    <div class="grid grid-cols-7 gap-2" id="consistency-grid">
+      {% for day in ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] %}
+      <div class="flex flex-col items-center">
+        <div
+          class="w-full aspect-square rounded-2xl transition-transform hover:scale-105 {% if loop.index <= 3 %}bg-coral{% else %}bg-cream{% endif %}"
+          title="{{ day }}"
+        ></div>
+        <span class="text-[11px] text-slate-500 mt-1.5">{{ day }}</span>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+
+  <!-- Active Session & Progress Compact Bar -->
+  <section
+    aria-label="Ringkasan Sesi & Progres"
+    class="rounded-2xl bg-cream/60 border border-cream px-4 py-3 flex items-center justify-between gap-3"
+  >
+    <div class="min-w-0">
+      <p class="text-[11px] text-slate-500 font-medium">Status Sesi Aktif</p>
+      <p id="active-session-text" class="text-xs font-semibold text-navy truncate mt-0.5">
+        Belum ada sesi berjalan &middot; 0% target selesai
+      </p>
+    </div>
+    <a
+      href="/timer"
+      class="shrink-0 rounded-full bg-navy hover:bg-navy-dark text-white text-[11px] font-medium px-3.5 py-1.5 transition-colors"
+    >
+      Mulai
+    </a>
+  </section>
+
+  <!-- Section 2: Plan for Today (Courses & Goals from Backend API) -->
+  <section aria-labelledby="plan-heading">
+    <div class="flex items-center justify-between mb-3">
+      <h2 id="plan-heading" class="text-[17px] font-medium text-navy">Plan for Today</h2>
+      <button
+        id="open-quick-add"
+        type="button"
+        class="text-xs font-medium text-navy hover:text-coral transition-colors"
+      >
+        + Tambah
+      </button>
+    </div>
+
+    <!-- Ringkasan Mata Kuliah (GET /api/courses) -->
+    <div id="courses-summary" class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-3">
+      <span class="text-xs text-slate-400">Memuat mata kuliah...</span>
+    </div>
+
+    <!-- Daftar Target Belajar (GET /api/goals) -->
+    <div id="goals-list" class="space-y-3.5 mt-1">
+      <p class="text-xs text-slate-400 py-2">Memuat target belajar hari ini...</p>
+    </div>
+  </section>
+
+  <!-- Section 3: Active Friends -->
+  <section aria-labelledby="friends-heading">
+    <h2 id="friends-heading" class="text-[17px] font-medium text-navy mb-3.5">Active Friends</h2>
+
+    <div class="flex items-center gap-3.5">
+      {% set friends = [
+        ('User', 'border-skyring'),
+        ('User', 'border-pinkring'),
+        ('User', 'border-coral'),
+        ('User', 'border-skyring')
+      ] %}
+      {% for name, ring in friends %}
+      <a href="/social" class="flex flex-col items-center group">
+        <div class="w-12 h-12 rounded-full border-2 {{ ring }} p-0.5 transition-transform group-hover:scale-105">
+          <div class="w-full h-full rounded-full bg-cream"></div>
+        </div>
+        <span class="text-[11px] text-slate-500 mt-1.5">{{ name }}</span>
+      </a>
+      {% endfor %}
+
+      <a href="/social" class="text-xs text-slate-500 hover:text-navy font-medium ml-1 self-center pb-5">
+        +3 more
+      </a>
+    </div>
+  </section>
+</main>
+
+<!-- Quick Add Course / Goal Modal -->
+<div
+  id="quick-add-modal"
+  class="hidden fixed inset-0 z-50 bg-navy/30 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-4"
+>
+  <div class="w-full max-w-md bg-white rounded-3xl p-6 shadow-xl space-y-4">
+    <div class="flex items-center justify-between">
+      <h3 class="text-base font-bold text-navy">Tambah Target Belajar</h3>
+      <button id="close-quick-add" type="button" class="text-slate-400 hover:text-navy text-lg leading-none">&times;</button>
+    </div>
+
+    <!-- Form Tambah Mata Kuliah -->
+    <form id="add-course-form" class="flex gap-2">
+      <input
+        id="new-course-name"
+        type="text"
+        placeholder="Mata kuliah baru (mis. Kalkulus)"
+        class="flex-1 rounded-full border border-slate-200 px-4 py-2.5 text-xs text-navy placeholder:text-slate-400 focus:outline-none focus:border-navy"
+      />
+      <button
+        type="submit"
+        class="rounded-full bg-cream hover:bg-amber-100 text-navy font-medium text-xs px-4 py-2.5 transition-colors"
+      >
+        + MK
+      </button>
+    </form>
+
+    <hr class="border-slate-100" />
+
+    <!-- Form Tambah Target -->
+    <form id="add-goal-form" class="space-y-3">
+      <div>
+        <label for="goal-course-select" class="block text-xs font-medium text-navy mb-1">Mata Kuliah</label>
+        <select
+          id="goal-course-select"
+          required
+          class="w-full rounded-full border border-slate-200 px-4 py-2.5 text-xs text-navy bg-white focus:outline-none focus:border-navy"
+        >
+          <option value="">Pilih mata kuliah...</option>
+        </select>
+      </div>
+      <div>
+        <label for="new-goal-title" class="block text-xs font-medium text-navy mb-1">Target Belajar</label>
+        <input
+          id="new-goal-title"
+          type="text"
+          required
+          placeholder="Mis. Latihan integral"
+          class="w-full rounded-full border border-slate-200 px-4 py-2.5 text-xs text-navy placeholder:text-slate-400 focus:outline-none focus:border-navy"
+        />
+      </div>
+      <button
+        type="submit"
+        class="w-full rounded-full bg-navy hover:bg-navy-dark text-white text-xs font-medium py-3 transition-colors"
+      >
+        Simpan Target
+      </button>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const DOT_COLORS = ["bg-skyring", "bg-pinkring", "bg-coral"];
+  const STATUS_LABELS = {
+    todo: "Belum mulai",
+    in_progress: "Sedang fokus",
+    done: "Selesai",
+  };
+  const NEXT_STATUS = {
+    todo: "in_progress",
+    in_progress: "done",
+    done: "todo",
+  };
+  const SAMPLE_SLOTS = ["09:00", "13:00", "15:00", "19:00", "20:30"];
+
+  let cachedCourses = [];
+  let activeCourseFilter = null;
+
+  document.addEventListener("DOMContentLoaded", () => {
+    const user = KFAuth.requireAuth();
+    if (!user) return;
+
+    // Populate Header
+    document.getElementById("today-date").textContent = getFormattedToday();
+    document.getElementById("user-greeting").textContent = `${getTimeGreeting()}, ${user.username}!`;
+    document.getElementById("avatar-initial").textContent = (user.username || "U").charAt(0).toUpperCase();
+    document.getElementById("menu-username").textContent = user.username;
+    document.getElementById("menu-email").textContent = user.email || "Akun KawanFokus";
+
+    // Profile popover toggle
+    const avatarBtn = document.getElementById("avatar-btn");
+    const profileMenu = document.getElementById("profile-menu");
+    avatarBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      profileMenu.classList.toggle("hidden");
+    });
+    document.addEventListener("click", () => profileMenu.classList.add("hidden"));
+
+    document.getElementById("logout-btn").addEventListener("click", () => {
+      KFAuth.clearUser();
+      window.location.href = "/login";
+    });
+
+    // Quick-add modal
+    const modal = document.getElementById("quick-add-modal");
+    document.getElementById("open-quick-add").addEventListener("click", () => modal.classList.remove("hidden"));
+    document.getElementById("close-quick-add").addEventListener("click", () => modal.classList.add("hidden"));
+    modal.addEventListener("click", (e) => {
+      if (e.target === modal) modal.classList.add("hidden");
+    });
+
+    document.getElementById("add-course-form").addEventListener("submit", handleAddCourse);
+    document.getElementById("add-goal-form").addEventListener("submit", handleAddGoal);
+
+    loadDashboardData();
+  });
+
+  async function loadDashboardData() {
+    await Promise.all([loadCourses(), loadGoals()]);
+  }
+
+  async function loadCourses() {
+    const container = document.getElementById("courses-summary");
+    const select = document.getElementById("goal-course-select");
+
+    try {
+      const res = await fetch("/api/courses", { headers: KFAuth.getHeaders() });
+      const courses = await res.json();
+      cachedCourses = Array.isArray(courses) ? courses : [];
+
+      // Populate select inside modal
+      select.innerHTML = '<option value="">Pilih mata kuliah...</option>';
+      cachedCourses.forEach((c) => {
+        const opt = document.createElement("option");
+        opt.value = c.id;
+        opt.textContent = c.name;
+        select.appendChild(opt);
+      });
+
+      if (cachedCourses.length === 0) {
+        container.innerHTML = `
+          <span class="text-xs text-slate-400">Belum ada mata kuliah. Klik "+ Tambah" untuk memulai.</span>
+        `;
+        return;
+      }
+
+      const chips = [
+        `<button type="button" data-course-id="" class="shrink-0 px-3 py-1 rounded-full text-[11px] font-medium transition-colors ${
+          activeCourseFilter === null
+            ? "bg-navy text-white"
+            : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+        }">Semua (${cachedCourses.length})</button>`,
+        ...cachedCourses.map(
+          (c) => `
+          <button type="button" data-course-id="${c.id}" class="shrink-0 px-3 py-1 rounded-full text-[11px] font-medium transition-colors ${
+            activeCourseFilter === c.id
+              ? "bg-navy text-white"
+              : "bg-cream/80 text-navy hover:bg-cream"
+          }">${escapeHtml(c.name)}</button>
+        `
+        ),
+      ];
+      container.innerHTML = chips.join("");
+
+      container.querySelectorAll("button[data-course-id]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const val = btn.getAttribute("data-course-id");
+          activeCourseFilter = val ? Number(val) : null;
+          loadDashboardData();
+        });
+      });
+    } catch (err) {
+      container.innerHTML = '<span class="text-xs text-coral">Gagal memuat mata kuliah.</span>';
+    }
+  }
+
+  async function loadGoals() {
+    const listEl = document.getElementById("goals-list");
+    const statusText = document.getElementById("active-session-text");
+    const badgeEl = document.getElementById("session-status-badge");
+
+    try {
+      const res = await fetch("/api/goals", { headers: KFAuth.getHeaders() });
+      const data = await res.json();
+      const summary = data.summary || { total: 0, completed: 0, progress_percent: 0 };
+      let goals = Array.isArray(data.goals) ? data.goals : [];
+
+      const inProgressGoal = goals.find((g) => g.status === "in_progress");
+      if (inProgressGoal) {
+        statusText.textContent = `Sedang fokus: ${inProgressGoal.title} · ${summary.progress_percent}% selesai`;
+        badgeEl.innerHTML = `<span class="w-2 h-2 rounded-full bg-coral animate-pulse"></span><span>Sesi Aktif</span>`;
+      } else {
+        statusText.textContent = `${summary.completed}/${summary.total} target selesai · ${summary.progress_percent}% progres hari ini`;
+        badgeEl.innerHTML = `<span class="w-2 h-2 rounded-full bg-skyring"></span><span>Siap Fokus</span>`;
+      }
+
+      if (activeCourseFilter !== null) {
+        goals = goals.filter((g) => g.course_id === activeCourseFilter);
+      }
+
+      if (goals.length === 0) {
+        listEl.innerHTML = `
+          <div class="rounded-2xl border border-dashed border-slate-200 px-4 py-5 text-center">
+            <p class="text-xs text-slate-500">Belum ada target belajar untuk hari ini.</p>
+            <button type="button" onclick="document.getElementById('quick-add-modal').classList.remove('hidden')" class="mt-2 text-xs font-semibold text-navy underline underline-offset-2">
+              Buat target pertama
+            </button>
+          </div>
+        `;
+        return;
+      }
+
+      listEl.innerHTML = goals
+        .map((goal, idx) => {
+          const dotColor = goal.status === "done" ? "bg-coral" : DOT_COLORS[idx % DOT_COLORS.length];
+          const timeSlot = SAMPLE_SLOTS[idx % SAMPLE_SLOTS.length];
+          const statusLabel = STATUS_LABELS[goal.status] || goal.status;
+          const isDone = goal.status === "done";
+
+          return `
+            <div
+              data-goal-id="${goal.id}"
+              data-goal-status="${goal.status}"
+              class="goal-row flex items-start gap-3.5 cursor-pointer group"
+              title="Klik untuk ubah status target"
+            >
+              <div class="flex items-center gap-2.5 pt-0.5 shrink-0">
+                <span class="text-xs text-slate-500 w-10">${timeSlot}</span>
+                <span class="w-2.5 h-2.5 rounded-full ${dotColor} shrink-0 transition-transform group-hover:scale-125"></span>
+              </div>
+              <div class="flex-1 min-w-0 border-b border-slate-100 pb-3.5">
+                <p class="text-sm font-semibold text-navy leading-snug ${isDone ? "line-through opacity-55" : ""}">
+                  ${escapeHtml(goal.title)}
+                </p>
+                <p class="text-xs text-slate-500 mt-0.5">
+                  ${escapeHtml(goal.course_name)} &middot; ${statusLabel}
+                </p>
+              </div>
+            </div>
+          `;
+        })
+        .join("");
+
+      listEl.querySelectorAll(".goal-row").forEach((row) => {
+        row.addEventListener("click", () => {
+          const id = Number(row.getAttribute("data-goal-id"));
+          const current = row.getAttribute("data-goal-status");
+          toggleGoalStatus(id, NEXT_STATUS[current] || "todo");
+        });
+      });
+    } catch (err) {
+      listEl.innerHTML = '<p class="text-xs text-coral">Gagal memuat target belajar.</p>';
+    }
+  }
+
+  async function toggleGoalStatus(goalId, nextStatus) {
+    try {
+      const res = await fetch(`/api/goals/${goalId}`, {
+        method: "PATCH",
+        headers: KFAuth.getHeaders(),
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      if (res.ok) {
+        showToast(`Status diperbarui: ${STATUS_LABELS[nextStatus]}`, "success");
+        loadGoals();
+      }
+    } catch (err) {
+      showToast("Gagal memperbarui status.", "error");
+    }
+  }
+
+  async function handleAddCourse(e) {
+    e.preventDefault();
+    const input = document.getElementById("new-course-name");
+    const name = input.value.trim();
+    if (!name) return;
+
+    try {
+      const res = await fetch("/api/courses", {
+        method: "POST",
+        headers: KFAuth.getHeaders(),
+        body: JSON.stringify({ name }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || "Gagal menambah mata kuliah.", "error");
+        return;
+      }
+      input.value = "";
+      showToast(`Mata kuliah "${data.name}" ditambahkan!`, "success");
+      await loadCourses();
+      document.getElementById("goal-course-select").value = String(data.id);
+    } catch (err) {
+      showToast("Gagal terhubung ke server.", "error");
+    }
+  }
+
+  async function handleAddGoal(e) {
+    e.preventDefault();
+    const courseId = Number(document.getElementById("goal-course-select").value);
+    const titleInput = document.getElementById("new-goal-title");
+    const title = titleInput.value.trim();
+
+    if (!courseId || !title) {
+      showToast("Pilih mata kuliah dan isi judul target.", "error");
+      return;
+    }
+
+    try {
+      const res = await fetch("/api/goals", {
+        method: "POST",
+        headers: KFAuth.getHeaders(),
+        body: JSON.stringify({ course_id: courseId, title }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || "Gagal menambah target.", "error");
+        return;
+      }
+      titleInput.value = "";
+      document.getElementById("quick-add-modal").classList.add("hidden");
+      showToast("Target belajar ditambahkan!", "success");
+      loadGoals();
+    } catch (err) {
+      showToast("Gagal terhubung ke server.", "error");
+    }
+  }
+
+  function escapeHtml(str) {
+    const div = document.createElement("div");
+    div.textContent = str ?? "";
+    return div.innerHTML;
+  }
+</script>
+{% endblock %}

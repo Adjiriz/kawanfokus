@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% set show_bottom_nav = false %}
+
+{% block title %}KawanFokus — Belajar Konsisten Bersama{% endblock %}
+
+{% block content %}
+<main class="flex-1 flex flex-col justify-between px-7 pt-16 pb-12 animate-fade-up">
+  <!-- Brand Mark & Illustration -->
+  <div class="flex-1 flex flex-col items-center justify-center text-center">
+    <!-- Minimalist KawanFokus Emblem matching palette -->
+    <div class="relative mb-8">
+      <div class="w-24 h-24 rounded-3xl bg-cream flex items-center justify-center shadow-sm border-2 border-skyring/70">
+        <svg class="w-12 h-12 text-navy" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <circle cx="12" cy="13" r="8" />
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v4l2.5 2.5M9.5 2.5h5M12 2.5V5" />
+        </svg>
+      </div>
+      <span class="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-coral border-2 border-white shadow-sm"></span>
+      <span class="absolute -bottom-1.5 -left-2 w-4 h-4 rounded-full bg-pinkring border-2 border-white"></span>
+    </div>
+
+    <h1 class="text-3xl font-bold text-navy tracking-tight">KawanFokus</h1>
+    <p class="text-sm text-slate-500 mt-3 max-w-[260px] leading-relaxed">
+      Bangun kebiasaan belajar mandiri yang terarah dan konsisten bersama teman.
+    </p>
+
+    <!-- Subtle 7-day consistency preview dots -->
+    <div class="flex items-center gap-2 mt-7" aria-hidden="true">
+      <span class="w-4 h-4 rounded-md bg-coral"></span>
+      <span class="w-4 h-4 rounded-md bg-coral"></span>
+      <span class="w-4 h-4 rounded-md bg-coral"></span>
+      <span class="w-4 h-4 rounded-md bg-cream"></span>
+      <span class="w-4 h-4 rounded-md bg-cream"></span>
+    </div>
+  </div>
+
+  <!-- Primary Actions -->
+  <div class="space-y-3.5 mt-10">
+    <a
+      href="/signup"
+      class="block w-full text-center rounded-full bg-navy hover:bg-navy-dark text-white py-3.5 text-sm font-medium shadow-sm transition-colors"
+    >
+      Create New Account
+    </a>
+
+    <a
+      href="/login"
+      class="block w-full text-center rounded-full border border-navy text-navy hover:bg-slate-50 py-3.5 text-sm font-medium transition-colors"
+    >
+      Log in
+    </a>
+  </div>
+</main>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  // Jika sudah login sebelumnya, langsung arahkan ke Homepage
+  document.addEventListener("DOMContentLoaded", () => {
+    if (KFAuth.getUser()) {
+      window.location.replace("/home");
+    }
+  });
+</script>
+{% endblock %}

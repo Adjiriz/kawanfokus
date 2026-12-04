@@ -1,5 +1,7 @@
-from flask import Flask, jsonify, request
+from flask import Flask, jsonify, render_template, request
 from flask_cors import CORS
+from werkzeug.security import check_password_hash, generate_password_hash
+import sqlite3
 from database import get_db_connection, init_db
 
 app = Flask(__name__)
@@ -8,11 +10,82 @@ CORS(app)
 # Pastikan tabel database tersedia setiap kali aplikasi dijalankan
 init_db()
 
-# Untuk tahap awal MVP sebelum halaman login aktif, gunakan akun demo (id = 1)
+# Fallback akun demo (id = 1) agar endpoint lama tetap berjalan tanpa parameter user_id
 DEMO_USER_ID = 1
 
 
+def get_request_user_id(data=None):
+    """Mengambil user_id dari query param, header X-User-Id, atau JSON body; fallback ke DEMO_USER_ID."""
+    user_id = request.args.get("user_id", type=int)
+    if user_id:
+        return user_id
+
+    header_uid = request.headers.get("X-User-Id")
+    if header_uid and header_uid.isdigit():
+        return int(header_uid)
+
+    if isinstance(data, dict) and data.get("user_id"):
+        try:
+            return int(data.get("user_id"))
+        except (TypeError, ValueError):
+            pass
+
+    return DEMO_USER_ID
+
+
+# ==========================================
+# HALAMAN FRONTEND (HTML TEMPLATES)
+# ==========================================
+
 @app.route("/", methods=["GET"])
+def index_page():
+    """Halaman Splash Screen / Welcome."""
+    return render_template("index.html")
+
+
+@app.route("/login", methods=["GET"])
+def login_page():
+    """Halaman Login."""
+    return render_template("login.html")
+
+
+@app.route("/signup", methods=["GET"])
+def signup_page():
+    """Halaman Sign Up / Registrasi."""
+    return render_template("signup.html")
+
+
+@app.route("/home", methods=["GET"])
+def home_page():
+    """Halaman Utama (Homepage)."""
+    return render_template("home.html", active_tab="home")
+
+
+@app.route("/timer", methods=["GET"])
+def timer_page():
+    """Halaman Focus Timer (placeholder tahap 1)."""
+    return render_template("timer.html", active_tab="timer")
+
+
+@app.route("/room", methods=["GET"])
+def room_page():
+    """Halaman Virtual Study Room (placeholder tahap 1)."""
+    return render_template("room.html", active_tab="room")
+
+
+@app.route("/progress", methods=["GET"])
+def progress_page():
+    """Halaman Progress & Streak (placeholder tahap 1)."""
+    return render_template("progress.html", active_tab="progress")
+
+
+@app.route("/social", methods=["GET"])
+def social_page():
+    """Halaman Social & Active Friends (placeholder tahap 1)."""
+    return render_template("social.html", active_tab="social")
+
+
+@app.route("/api/health", methods=["GET"])
 def health_check():
     """Cek apakah server backend menyala."""
     return jsonify({
@@ -23,16 +96,103 @@ def health_check():
 
 
 # ==========================================
+# ENDPOINT AUTENTIKASI (REGISTER & LOGIN)
+# ==========================================
+
+@app.route("/api/register", methods=["POST"])
+def register():
+    """Mendaftarkan pengguna baru ke tabel users."""
+    data = request.get_json(silent=True) or {}
+    username = (data.get("username") or data.get("fullname") or "").strip()
+    email = (data.get("email") or "").strip().lower()
+    password = data.get("password") or ""
+
+    if not username or not email or not password:
+        return jsonify({"error": "Nama lengkap, email, dan kata sandi wajib diisi."}), 400
+
+    if len(password) < 8:
+        return jsonify({"error": "Kata sandi minimal 8 karakter."}), 400
+
+    password_hash = generate_password_hash(password)
+
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute(
+            "INSERT INTO users (username, email, password_hash) VALUES (?, ?, ?)",
+            (username, email, password_hash)
+        )
+        conn.commit()
+        user_id = cursor.lastrowid
+    except sqlite3.IntegrityError:
+        conn.close()
+        return jsonify({"error": "Email atau nama pengguna sudah terdaftar."}), 409
+    conn.close()
+
+    return jsonify({
+        "message": "Registrasi berhasil!",
+        "user": {
+            "user_id": user_id,
+            "username": username,
+            "email": email
+        }
+    }), 201
+
+
+@app.route("/api/login", methods=["POST"])
+def login():
+    """Memverifikasi kredensial pengguna dari tabel users."""
+    data = request.get_json(silent=True) or {}
+    email = (data.get("email") or "").strip().lower()
+    password = data.get("password") or ""
+
+    if not email or not password:
+        return jsonify({"error": "Email dan kata sandi wajib diisi."}), 400
+
+    conn = get_db_connection()
+    user = conn.execute(
+        "SELECT id, username, email, password_hash, current_streak FROM users WHERE LOWER(email) = ?",
+        (email,)
+    ).fetchone()
+    conn.close()
+
+    if not user:
+        return jsonify({"error": "Email atau kata sandi salah."}), 401
+
+    stored_hash = user["password_hash"]
+    # Mendukung password ter-hash (werkzeug) maupun akun demo awal ('demo123')
+    is_valid = False
+    if stored_hash.startswith(("scrypt:", "pbkdf2:")):
+        is_valid = check_password_hash(stored_hash, password)
+    else:
+        is_valid = (stored_hash == password)
+
+    if not is_valid:
+        return jsonify({"error": "Email atau kata sandi salah."}), 401
+
+    return jsonify({
+        "message": "Login berhasil!",
+        "user": {
+            "user_id": user["id"],
+            "username": user["username"],
+            "email": user["email"],
+            "current_streak": user["current_streak"]
+        }
+    }), 200
+
+
+# ==========================================
 # ENDPOINT MATA KULIAH (COURSES)
 # ==========================================
 
 @app.route("/api/courses", methods=["GET"])
 def get_courses():
     """Mengambil semua daftar mata kuliah milik pengguna."""
+    user_id = get_request_user_id()
     conn = get_db_connection()
     courses = conn.execute(
         "SELECT id, name FROM courses WHERE user_id = ? ORDER BY id DESC",
-        (DEMO_USER_ID,)
+        (user_id,)
     ).fetchall()
     conn.close()
 
@@ -43,6 +203,7 @@ def get_courses():
 def create_course():
     """Menambahkan mata kuliah baru."""
     data = request.get_json(silent=True) or {}
+    user_id = get_request_user_id(data)
     name = (data.get("name") or "").strip()
 
     if not name:
@@ -52,7 +213,7 @@ def create_course():
     cursor = conn.cursor()
     cursor.execute(
         "INSERT INTO courses (user_id, name) VALUES (?, ?)",
-        (DEMO_USER_ID, name)
+        (user_id, name)
     )
     conn.commit()
     new_id = cursor.lastrowid
@@ -68,6 +229,7 @@ def create_course():
 @app.route("/api/goals", methods=["GET"])
 def get_goals():
     """Mengambil daftar target belajar beserta ringkasan progres selesai."""
+    user_id = get_request_user_id()
     conn = get_db_connection()
     rows = conn.execute("""
         SELECT g.id, g.title, g.status, g.course_id, c.name AS course_name
@@ -75,7 +237,7 @@ def get_goals():
         JOIN courses c ON g.course_id = c.id
         WHERE g.user_id = ?
         ORDER BY g.id DESC
-    """, (DEMO_USER_ID,)).fetchall()
+    """, (user_id,)).fetchall()
     conn.close()
 
     goals_list = [dict(row) for row in rows]
@@ -97,6 +259,7 @@ def get_goals():
 def create_goal():
     """Menambahkan butir target belajar baru pada mata kuliah tertentu."""
     data = request.get_json(silent=True) or {}
+    user_id = get_request_user_id(data)
     course_id = data.get("course_id")
     title = (data.get("title") or "").strip()
 
@@ -106,7 +269,7 @@ def create_goal():
     conn = get_db_connection()
     course = conn.execute(
         "SELECT id FROM courses WHERE id = ? AND user_id = ?",
-        (course_id, DEMO_USER_ID)
+        (course_id, user_id)
     ).fetchone()
 
     if not course:
@@ -116,7 +279,7 @@ def create_goal():
     cursor = conn.cursor()
     cursor.execute(
         "INSERT INTO goals (user_id, course_id, title, status) VALUES (?, ?, ?, 'todo')",
-        (DEMO_USER_ID, course_id, title)
+        (user_id, course_id, title)
     )
     conn.commit()
     new_id = cursor.lastrowid
@@ -134,6 +297,7 @@ def create_goal():
 def update_goal_status(goal_id):
     """Memperbarui status target belajar ('todo', 'in_progress', atau 'done')."""
     data = request.get_json(silent=True) or {}
+    user_id = get_request_user_id(data)
     new_status = data.get("status")
 
     if new_status not in ("todo", "in_progress", "done"):
@@ -143,7 +307,7 @@ def update_goal_status(goal_id):
     cursor = conn.cursor()
     cursor.execute(
         "UPDATE goals SET status = ? WHERE id = ? AND user_id = ?",
-        (new_status, goal_id, DEMO_USER_ID)
+        (new_status, goal_id, user_id)
     )
     conn.commit()
     updated = cursor.rowcount

@@ -1,0 +1,159 @@
+{% extends "base.html" %}
+{% set show_bottom_nav = false %}
+
+{% block title %}Log in — KawanFokus{% endblock %}
+
+{% block content %}
+<main class="flex-1 px-7 pt-12 pb-10 flex flex-col animate-fade-up">
+  <!-- Back Button -->
+  <div class="mb-7">
+    <a
+      href="/"
+      aria-label="Kembali"
+      class="w-11 h-11 rounded-full border border-slate-200 inline-flex items-center justify-center text-navy hover:bg-slate-50 transition-colors"
+    >
+      <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" />
+      </svg>
+    </a>
+  </div>
+
+  <!-- Header -->
+  <div class="mb-8">
+    <h1 class="text-[28px] font-bold text-navy leading-tight">Welcome back!</h1>
+    <p class="text-sm text-slate-500 mt-1.5">Continue your last session.</p>
+  </div>
+
+  <!-- Alert Error -->
+  <div
+    id="login-error"
+    class="hidden mb-4 px-4 py-3 rounded-2xl bg-red-50 border border-coral/30 text-xs text-coral font-medium"
+  ></div>
+
+  <!-- Login Form -->
+  <form id="login-form" class="space-y-5" novalidate>
+    <div>
+      <label for="email" class="block text-sm font-medium text-navy mb-2">Email</label>
+      <input
+        id="email"
+        name="email"
+        type="email"
+        required
+        autocomplete="email"
+        placeholder="xx@kampus.ac.id"
+        class="w-full rounded-full border border-slate-200 px-5 py-3.5 text-sm text-navy placeholder:text-slate-400 focus:outline-none focus:border-navy focus:ring-2 focus:ring-navy/10 transition"
+      />
+    </div>
+
+    <div>
+      <label for="password" class="block text-sm font-medium text-navy mb-2">Password</label>
+      <input
+        id="password"
+        name="password"
+        type="password"
+        required
+        autocomplete="current-password"
+        placeholder="Masukkan kata sandi"
+        class="w-full rounded-full border border-slate-200 px-5 py-3.5 text-sm text-navy placeholder:text-slate-400 focus:outline-none focus:border-navy focus:ring-2 focus:ring-navy/10 transition"
+      />
+    </div>
+
+    <div class="flex justify-end -mt-1">
+      <button
+        type="button"
+        onclick="showToast('Fitur reset kata sandi akan segera hadir.', 'info')"
+        class="text-xs font-medium text-navy underline underline-offset-2 hover:text-navy-dark"
+      >
+        Forgot your Password?
+      </button>
+    </div>
+
+    <div class="pt-2">
+      <button
+        id="login-submit"
+        type="submit"
+        class="w-full rounded-full bg-navy hover:bg-navy-dark active:scale-[0.99] text-white py-3.5 text-sm font-medium shadow-sm transition"
+      >
+        Log in
+      </button>
+    </div>
+  </form>
+
+  <!-- Sign Up Link -->
+  <p class="text-center text-sm text-navy mt-6">
+    Don&rsquo;t have an account?<a
+      href="/signup"
+      class="underline underline-offset-2 font-medium ml-0.5 hover:text-navy-dark"
+    >Sign Up</a>
+  </p>
+
+  <!-- Demo Helper (subtle, at bottom) -->
+  <div class="mt-auto pt-10 text-center">
+    <button
+      type="button"
+      id="fill-demo-btn"
+      class="text-xs text-slate-400 hover:text-navy transition-colors"
+    >
+      Pakai akun demo (<span class="underline">demo@kawanfokus.id</span>)
+    </button>
+  </div>
+</main>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  document.addEventListener("DOMContentLoaded", () => {
+    const form = document.getElementById("login-form");
+    const errorBox = document.getElementById("login-error");
+    const submitBtn = document.getElementById("login-submit");
+    const fillDemoBtn = document.getElementById("fill-demo-btn");
+
+    fillDemoBtn.addEventListener("click", () => {
+      document.getElementById("email").value = "demo@kawanfokus.id";
+      document.getElementById("password").value = "demo123";
+      errorBox.classList.add("hidden");
+    });
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      errorBox.classList.add("hidden");
+
+      const email = document.getElementById("email").value.trim();
+      const password = document.getElementById("password").value;
+
+      if (!email || !password) {
+        errorBox.textContent = "Email dan kata sandi wajib diisi.";
+        errorBox.classList.remove("hidden");
+        return;
+      }
+
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Memproses...";
+
+      try {
+        const res = await fetch("/api/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email, password }),
+        });
+
+        const data = await res.json();
+        if (!res.ok) {
+          errorBox.textContent = data.error || "Gagal masuk. Periksa kembali kredensial Anda.";
+          errorBox.classList.remove("hidden");
+          return;
+        }
+
+        KFAuth.setUser(data.user);
+        window.location.href = "/home";
+      } catch (err) {
+        errorBox.textContent = "Tidak dapat terhubung ke server.";
+        errorBox.classList.remove("hidden");
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = "Log in";
+      }
+    });
+  });
+</script>
+{% endblock %}

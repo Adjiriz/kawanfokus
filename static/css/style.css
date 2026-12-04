@@ -1,0 +1,41 @@
+/* KawanFokus Custom Styles */
+:root {
+  --kf-navy: #1F3859;
+  --kf-navy-dark: #162A44;
+  --kf-coral: #E85063;
+  --kf-cream: #FFF3D6;
+  --kf-sky: #A2D2E2;
+  --kf-pink: #F4A9B8;
+  --kf-slate: #64748B;
+}
+
+body {
+  font-family: 'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  color: var(--kf-navy);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Smooth fade-in for screens */
+@keyframes fadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-up {
+  animation: fadeUp 0.35s ease-out both;
+}
+
+/* Hide scrollbars cleanly on horizontal chip strips */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

@@ -1,0 +1,77 @@
+<nav
+  aria-label="Navigasi Utama"
+  class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md bg-white/95 backdrop-blur-md border-t border-slate-100 px-3 py-2.5 z-40"
+>
+  <div class="grid grid-cols-5 items-center">
+    <!-- Home -->
+    <a
+      href="/home"
+      class="flex flex-col items-center justify-center gap-1 py-1 rounded-xl transition-colors {% if active_tab == 'home' %}text-navy font-semibold{% else %}text-slate-400 hover:text-navy{% endif %}"
+    >
+      <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="{% if active_tab == 'home' %}2.2{% else %}1.8{% endif %}" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6.5h-5V21H4a1 1 0 0 1-1-1v-9.5z" />
+      </svg>
+      <span class="text-[11px] leading-none">Home</span>
+      {% if active_tab == 'home' %}
+        <span class="w-1.5 h-1.5 rounded-full bg-coral mt-0.5"></span>
+      {% endif %}
+    </a>
+
+    <!-- Timer -->
+    <a
+      href="/timer"
+      class="flex flex-col items-center justify-center gap-1 py-1 rounded-xl transition-colors {% if active_tab == 'timer' %}text-navy font-semibold{% else %}text-slate-400 hover:text-navy{% endif %}"
+    >
+      <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="{% if active_tab == 'timer' %}2.2{% else %}1.8{% endif %}" viewBox="0 0 24 24">
+        <circle cx="12" cy="13" r="8" />
+        <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v4l2.5 2.5M9.5 2.5h5M12 2.5V5" />
+      </svg>
+      <span class="text-[11px] leading-none">Timer</span>
+      {% if active_tab == 'timer' %}
+        <span class="w-1.5 h-1.5 rounded-full bg-coral mt-0.5"></span>
+      {% endif %}
+    </a>
+
+    <!-- Room -->
+    <a
+      href="/room"
+      class="flex flex-col items-center justify-center gap-1 py-1 rounded-xl transition-colors {% if active_tab == 'room' %}text-navy font-semibold{% else %}text-slate-400 hover:text-navy{% endif %}"
+    >
+      <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="{% if active_tab == 'room' %}2.2{% else %}1.8{% endif %}" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v8a2.5 2.5 0 0 1-2.5 2.5H9l-5 3v-13.5z" />
+      </svg>
+      <span class="text-[11px] leading-none">Room</span>
+      {% if active_tab == 'room' %}
+        <span class="w-1.5 h-1.5 rounded-full bg-coral mt-0.5"></span>
+      {% endif %}
+    </a>
+
+    <!-- Progress -->
+    <a
+      href="/progress"
+      class="flex flex-col items-center justify-center gap-1 py-1 rounded-xl transition-colors {% if active_tab == 'progress' %}text-navy font-semibold{% else %}text-slate-400 hover:text-navy{% endif %}"
+    >
+      <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="{% if active_tab == 'progress' %}2.2{% else %}1.8{% endif %}" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M5 19V11M12 19V5M19 19v-7" />
+      </svg>
+      <span class="text-[11px] leading-none">Progress</span>
+      {% if active_tab == 'progress' %}
+        <span class="w-1.5 h-1.5 rounded-full bg-coral mt-0.5"></span>
+      {% endif %}
+    </a>
+
+    <!-- Social -->
+    <a
+      href="/social"
+      class="flex flex-col items-center justify-center gap-1 py-1 rounded-xl transition-colors {% if active_tab == 'social' %}text-navy font-semibold{% else %}text-slate-400 hover:text-navy{% endif %}"
+    >
+      <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="{% if active_tab == 'social' %}2.2{% else %}1.8{% endif %}" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M16 19v-1.5A3.5 3.5 0 0 0 12.5 14h-5A3.5 3.5 0 0 0 4 17.5V19M10 10.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM20 19v-1.5a3.5 3.5 0 0 0-2.5-3.35M15.5 3.85a3.5 3.5 0 0 1 0 6.8" />
+      </svg>
+      <span class="text-[11px] leading-none">Social</span>
+      {% if active_tab == 'social' %}
+        <span class="w-1.5 h-1.5 rounded-full bg-coral mt-0.5"></span>
+      {% endif %}
+    </a>
+  </div>
+</nav>

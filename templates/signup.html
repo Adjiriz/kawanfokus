@@ -1,0 +1,167 @@
+{% extends "base.html" %}
+{% set show_bottom_nav = false %}
+
+{% block title %}Create New Account — KawanFokus{% endblock %}
+
+{% block content %}
+<main class="flex-1 px-7 pt-12 pb-10 flex flex-col animate-fade-up">
+  <!-- Back Button -->
+  <div class="mb-7">
+    <a
+      href="/"
+      aria-label="Kembali"
+      class="w-11 h-11 rounded-full border border-slate-200 inline-flex items-center justify-center text-navy hover:bg-slate-50 transition-colors"
+    >
+      <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" />
+      </svg>
+    </a>
+  </div>
+
+  <!-- Header -->
+  <div class="mb-7">
+    <h1 class="text-[28px] font-bold text-navy leading-tight">Create New Account</h1>
+  </div>
+
+  <!-- Alert Error -->
+  <div
+    id="signup-error"
+    class="hidden mb-4 px-4 py-3 rounded-2xl bg-red-50 border border-coral/30 text-xs text-coral font-medium"
+  ></div>
+
+  <!-- Sign Up Form -->
+  <form id="signup-form" class="space-y-4" novalidate>
+    <div>
+      <label for="fullname" class="block text-sm font-medium text-navy mb-2">Fullname</label>
+      <input
+        id="fullname"
+        name="fullname"
+        type="text"
+        required
+        autocomplete="name"
+        placeholder="Your name"
+        class="w-full rounded-full border border-slate-200 px-5 py-3.5 text-sm text-navy placeholder:text-slate-400 focus:outline-none focus:border-navy focus:ring-2 focus:ring-navy/10 transition"
+      />
+    </div>
+
+    <div>
+      <label for="email" class="block text-sm font-medium text-navy mb-2">Email</label>
+      <input
+        id="email"
+        name="email"
+        type="email"
+        required
+        autocomplete="email"
+        placeholder="xx@kampus.ac.id"
+        class="w-full rounded-full border border-slate-200 px-5 py-3.5 text-sm text-navy placeholder:text-slate-400 focus:outline-none focus:border-navy focus:ring-2 focus:ring-navy/10 transition"
+      />
+    </div>
+
+    <div>
+      <label for="password" class="block text-sm font-medium text-navy mb-2">Password</label>
+      <input
+        id="password"
+        name="password"
+        type="password"
+        required
+        minlength="8"
+        autocomplete="new-password"
+        placeholder="8 characters minimum"
+        class="w-full rounded-full border border-slate-200 px-5 py-3.5 text-sm text-navy placeholder:text-slate-400 focus:outline-none focus:border-navy focus:ring-2 focus:ring-navy/10 transition"
+      />
+    </div>
+
+    <div class="pt-3">
+      <button
+        id="signup-submit"
+        type="submit"
+        class="w-full rounded-full bg-navy hover:bg-navy-dark active:scale-[0.99] text-white py-3.5 text-sm font-medium shadow-sm transition"
+      >
+        Sign up
+      </button>
+    </div>
+  </form>
+
+  <!-- Already have account -->
+  <p class="text-center text-sm text-navy mt-5">
+    Already on KawanFokus?
+    <a
+      href="/login"
+      class="underline underline-offset-2 font-medium ml-1 hover:text-navy-dark"
+    >Log in</a>
+  </p>
+
+  <!-- Divider -->
+  <div class="text-center text-xs text-slate-500 my-4">or</div>
+
+  <!-- Continue with Google -->
+  <button
+    type="button"
+    onclick="showToast('Login dengan Google akan tersedia di tahap berikutnya.', 'info')"
+    class="w-full rounded-full border border-navy py-3 px-5 flex items-center justify-center gap-3 text-sm text-slate-600 font-medium hover:bg-slate-50 transition-colors"
+  >
+    <svg class="w-5 h-5 text-navy" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M12.48 10.92v3.28h7.84c-.24 1.84-.853 3.187-1.787 4.133-1.147 1.147-2.933 2.4-6.053 2.4-4.827 0-8.6-3.893-8.6-8.72s3.773-8.72 8.6-8.72c2.6 0 4.507 1.027 5.907 2.347l2.307-2.307C18.747 1.44 16.133 0 12.48 0 5.867 0 .307 5.387.307 12s5.56 12 12.173 12c3.573 0 6.267-1.173 8.373-3.36 2.16-2.16 2.84-5.213 2.84-7.667 0-.76-.053-1.467-.173-2.053H12.48z" />
+    </svg>
+    <span>Continue with Google</span>
+  </button>
+</main>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  document.addEventListener("DOMContentLoaded", () => {
+    const form = document.getElementById("signup-form");
+    const errorBox = document.getElementById("signup-error");
+    const submitBtn = document.getElementById("signup-submit");
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      errorBox.classList.add("hidden");
+
+      const fullname = document.getElementById("fullname").value.trim();
+      const email = document.getElementById("email").value.trim();
+      const password = document.getElementById("password").value;
+
+      if (!fullname || !email || !password) {
+        errorBox.textContent = "Nama lengkap, email, dan kata sandi wajib diisi.";
+        errorBox.classList.remove("hidden");
+        return;
+      }
+
+      if (password.length < 8) {
+        errorBox.textContent = "Kata sandi minimal 8 karakter.";
+        errorBox.classList.remove("hidden");
+        return;
+      }
+
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Mendaftarkan...";
+
+      try {
+        const res = await fetch("/api/register", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username: fullname, email, password }),
+        });
+
+        const data = await res.json();
+        if (!res.ok) {
+          errorBox.textContent = data.error || "Registrasi gagal. Coba lagi.";
+          errorBox.classList.remove("hidden");
+          return;
+        }
+
+        KFAuth.setUser(data.user);
+        window.location.href = "/home";
+      } catch (err) {
+        errorBox.textContent = "Tidak dapat terhubung ke server.";
+        errorBox.classList.remove("hidden");
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = "Sign up";
+      }
+    });
+  });
+</script>
+{% endblock %}

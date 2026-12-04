@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% set show_bottom_nav = true %}
+
+{% block title %}Focus Timer — KawanFokus{% endblock %}
+
+{% block content %}
+<main class="flex-1 px-6 pt-12 pb-28 flex flex-col items-center justify-center text-center animate-fade-up">
+  <div class="w-20 h-20 rounded-3xl bg-cream border-2 border-skyring flex items-center justify-center mb-5">
+    <svg class="w-10 h-10 text-navy" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+      <circle cx="12" cy="13" r="8" />
+      <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v4l2.5 2.5M9.5 2.5h5M12 2.5V5" />
+    </svg>
+  </div>
+  <span class="text-[11px] font-medium uppercase tracking-wider text-coral bg-red-50 px-3 py-1 rounded-full mb-3">
+    Coming Soon
+  </span>
+  <h1 class="text-2xl font-bold text-navy">Focus Timer</h1>
+  <p class="text-sm text-slate-500 mt-2 max-w-[260px]">
+    Halaman Focus Timer untuk menjalankan sesi Pomodoro dan jeda terukur akan dibangun pada tahap berikutnya.
+  </p>
+  <a
+    href="/home"
+    class="mt-7 rounded-full bg-navy hover:bg-navy-dark text-white text-xs font-medium px-6 py-3 transition-colors"
+  >
+    Kembali ke Home
+  </a>
+</main>
+{% endblock %}
