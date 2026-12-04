@@ -559,5 +559,152 @@ def update_session(session_id):
     })
 
 
+# ==========================================
+# ENDPOINT PROGRESS, STATISTIK & ACHIEVEMENT
+# ==========================================
+
+@app.route("/api/progress", methods=["GET"])
+def get_progress():
+    """Mengambil statistik fokus (weekly/monthly), konsistensi 7 hari, dan daftar achievement."""
+    user_id = get_request_user_id()
+    range_mode = request.args.get("range", "weekly").lower()
+    if range_mode not in ("weekly", "monthly"):
+        range_mode = "weekly"
+
+    conn = get_db_connection()
+
+    user_row = conn.execute(
+        "SELECT current_streak, last_study_date FROM users WHERE id = ?",
+        (user_id,)
+    ).fetchone()
+    current_streak = user_row["current_streak"] if user_row and user_row["current_streak"] else 0
+
+    # Data konsistensi minggu berjalan (Senin - Minggu)
+    today = datetime.now().date()
+    monday = today - timedelta(days=today.weekday())
+    day_labels = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+
+    week_rows = conn.execute("""
+        SELECT date(started_at, 'localtime') AS study_day,
+               COUNT(*) AS sessions,
+               COALESCE(SUM(duration_minutes), 0) AS minutes
+        FROM focus_sessions
+        WHERE user_id = ? AND status = 'completed'
+          AND date(started_at, 'localtime') >= ?
+          AND date(started_at, 'localtime') <= ?
+        GROUP BY study_day
+    """, (user_id, monday.isoformat(), (monday + timedelta(days=6)).isoformat())).fetchall()
+
+    week_map = {r["study_day"]: {"sessions": r["sessions"], "minutes": r["minutes"]} for r in week_rows}
+    week_consistency = []
+    for i in range(7):
+        d = monday + timedelta(days=i)
+        d_str = d.isoformat()
+        info = week_map.get(d_str, {"sessions": 0, "minutes": 0})
+        week_consistency.append({
+            "day": day_labels[i],
+            "date": d_str,
+            "sessions": info["sessions"],
+            "minutes": info["minutes"],
+            "studied": info["sessions"] > 0
+        })
+
+    # Data chart sesuai range (weekly = 7 hari minggu ini, monthly = 4 minggu terakhir)
+    if range_mode == "weekly":
+        chart_bars = [
+            {"label": item["day"], "minutes": item["minutes"], "sessions": item["sessions"]}
+            for item in week_consistency
+        ]
+        range_minutes = sum(item["minutes"] for item in week_consistency)
+        range_sessions = sum(item["sessions"] for item in week_consistency)
+    else:
+        start_28 = today - timedelta(days=27)
+        month_rows = conn.execute("""
+            SELECT date(started_at, 'localtime') AS study_day,
+                   COUNT(*) AS sessions,
+                   COALESCE(SUM(duration_minutes), 0) AS minutes
+            FROM focus_sessions
+            WHERE user_id = ? AND status = 'completed'
+              AND date(started_at, 'localtime') >= ?
+            GROUP BY study_day
+        """, (user_id, start_28.isoformat())).fetchall()
+        month_map = {r["study_day"]: {"sessions": r["sessions"], "minutes": r["minutes"]} for r in month_rows}
+
+        chart_bars = []
+        range_minutes = 0
+        range_sessions = 0
+        for w in range(4):
+            w_start = start_28 + timedelta(days=w * 7)
+            w_mins = 0
+            w_sess = 0
+            for d_off in range(7):
+                ds = (w_start + timedelta(days=d_off)).isoformat()
+                if ds in month_map:
+                    w_mins += month_map[ds]["minutes"]
+                    w_sess += month_map[ds]["sessions"]
+            range_minutes += w_mins
+            range_sessions += w_sess
+            chart_bars.append({
+                "label": f"W{w + 1}",
+                "minutes": w_mins,
+                "sessions": w_sess
+            })
+
+    # Total sepanjang waktu untuk kalkulasi Achievement
+    lifetime_row = conn.execute("""
+        SELECT COUNT(*) AS total_sessions,
+               COALESCE(SUM(duration_minutes), 0) AS total_minutes
+        FROM focus_sessions
+        WHERE user_id = ? AND status = 'completed'
+    """, (user_id,)).fetchone()
+
+    goals_row = conn.execute("""
+        SELECT COUNT(*) AS total_goals,
+               SUM(CASE WHEN status = 'done' THEN 1 ELSE 0 END) AS done_goals
+        FROM goals
+        WHERE user_id = ?
+    """, (user_id,)).fetchone()
+    conn.close()
+
+    total_sessions_all = lifetime_row["total_sessions"] if lifetime_row else 0
+    total_minutes_all = lifetime_row["total_minutes"] if lifetime_row else 0
+    total_goals_all = goals_row["total_goals"] if goals_row and goals_row["total_goals"] else 0
+    done_goals_all = goals_row["done_goals"] if goals_row and goals_row["done_goals"] else 0
+
+    def _make_ach(ach_id, title, desc, current, target):
+        pct = min(100, round((current / target) * 100)) if target > 0 else 0
+        return {
+            "id": ach_id,
+            "title": title,
+            "description": desc,
+            "current": min(current, target),
+            "target": target,
+            "percent": pct,
+            "unlocked": current >= target
+        }
+
+    achievements = [
+        _make_ach("first_focus", "First Focus", "Selesaikan 1 sesi fokus pertamamu", total_sessions_all, 1),
+        _make_ach("focus_hour", "Focus Explorer", "Kumpulkan 60 menit total belajar", total_minutes_all, 60),
+        _make_ach("streak_3", "Consistency Starter", "Capai streak belajar 3 hari berturut-turut", current_streak, 3),
+        _make_ach("goal_5", "Goal Crusher", "Selesaikan 5 target belajar", done_goals_all, 5),
+        _make_ach("deep_10", "Deep Work Master", "Selesaikan 10 sesi fokus", total_sessions_all, 10),
+    ]
+
+    return jsonify({
+        "range": range_mode,
+        "summary": {
+            "total_minutes": range_minutes,
+            "total_sessions": range_sessions,
+            "current_streak": current_streak,
+            "done_goals": done_goals_all,
+            "total_goals": total_goals_all
+        },
+        "chart": chart_bars,
+        "week_consistency": week_consistency,
+        "achievements": achievements
+    })
+
+
 if __name__ == "__main__":
     app.run(debug=True, port=5000)

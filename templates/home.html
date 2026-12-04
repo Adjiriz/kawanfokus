@@ -261,7 +261,37 @@
   });
 
   async function loadDashboardData() {
-    await Promise.all([loadCourses(), loadGoals()]);
+    await Promise.all([loadCourses(), loadGoals(), loadConsistency()]);
+  }
+
+  async function loadConsistency() {
+    const grid = document.getElementById("consistency-grid");
+    if (!grid) return;
+    try {
+      const res = await fetch("/api/progress?range=weekly", { headers: KFAuth.getHeaders() });
+      if (!res.ok) return;
+      const data = await res.json();
+      const days = data.week_consistency || [];
+      if (days.length === 7) {
+        grid.innerHTML = days
+          .map(
+            (d) => `
+            <div class="flex flex-col items-center">
+              <div
+                class="w-full aspect-square rounded-2xl transition-transform hover:scale-105 ${
+                  d.studied ? "bg-coral" : "bg-cream"
+                }"
+                title="${d.day} (${d.date}): ${d.minutes} menit"
+              ></div>
+              <span class="text-[11px] text-slate-500 mt-1.5">${d.day}</span>
+            </div>
+          `
+          )
+          .join("");
+      }
+    } catch (_) {
+      // Tetap gunakan fallback bawaan jika gagal
+    }
   }
 
   async function loadCourses() {
