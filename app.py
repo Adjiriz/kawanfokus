@@ -1,5 +1,7 @@
 from datetime import datetime, timedelta, timezone
+import os
 import secrets
+import socket
 import string
 from flask import Flask, jsonify, render_template, request
 from flask_cors import CORS
@@ -1138,5 +1140,21 @@ def respond_friend_request(friendship_id):
     return jsonify({"id": friendship_id, "status": new_status})
 
 
+def _get_local_ip():
+    """Mendeteksi alamat IPv4 lokal (Wi-Fi/LAN) agar mudah dibuka dari HP di jaringan yang sama."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("8.8.8.8", 80))
+            return s.getsockname()[0]
+    except OSError:
+        return "127.0.0.1"
+
+
 if __name__ == "__main__":
-    app.run(debug=True, port=5000)
+    port = int(os.environ.get("PORT", 5000))
+    local_ip = _get_local_ip()
+    if os.environ.get("WERKZEUG_RUN_MAIN") != "true":
+        print(f"\n  KawanFokus berjalan di:")
+        print(f"  - Laptop : http://127.0.0.1:{port}")
+        print(f"  - HP/LAN : http://{local_ip}:{port}  (pastikan HP di Wi-Fi yang sama)\n")
+    app.run(host="0.0.0.0", port=port, debug=True)

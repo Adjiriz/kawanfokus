@@ -1,11 +1,14 @@
 /**
  * KawanFokus — Focus Timer (Pomodoro, Custom Timer, Stopwatch)
+ * Menggunakan timestamp di localStorage (KFTimerStore) agar tetap berjalan
+ * akurat saat pindah tab browser maupun berpindah halaman di dalam aplikasi.
  */
 (function () {
   const user = KFAuth.requireAuth();
   if (!user) return;
 
   const RING_CIRCUMFERENCE = 2 * Math.PI * 96; // r = 96 -> ~603.19
+  const DEFAULT_TITLE = document.title;
 
   const state = {
     mode: "pomodoro", // 'pomodoro' | 'custom' | 'stopwatch'
@@ -19,6 +22,7 @@
     isPaused: false,
     intervalId: null,
     activeSessionId: null,
+    isCompleting: false,
   };
 
   // DOM elements
@@ -53,21 +57,6 @@
   const statMinutes = document.getElementById("stat-minutes");
   const statStreak = document.getElementById("stat-streak");
 
-  function formatMMSS(seconds) {
-    const safe = Math.max(0, seconds);
-    const mins = Math.floor(safe / 60);
-    const secs = safe % 60;
-    return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
-  }
-
-  function formatHHMMSS(seconds) {
-    const safe = Math.max(0, seconds);
-    const hrs = Math.floor(safe / 3600);
-    const mins = Math.floor((safe % 3600) / 60);
-    const secs = safe % 60;
-    return `${String(hrs).padStart(2, "0")}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
-  }
-
   function updateRing() {
     if (state.totalSeconds <= 0) {
       ringProgress.style.strokeDashoffset = "0";
@@ -79,7 +68,6 @@
   }
 
   function renderUI() {
-    // Mode tabs
     modeTabs.forEach((tab) => {
       const isActive = tab.dataset.mode === state.mode;
       tab.setAttribute("aria-selected", String(isActive));
@@ -101,39 +89,45 @@
     pomoPresets.classList.toggle("hidden", !isPomoIdle);
     customPresets.classList.toggle("hidden", !isCustomIdle);
 
-    // Disable goal selector while running
     goalSelect.disabled = state.isRunning;
 
     if (isStopwatch) {
-      stopwatchTime.textContent = formatHHMMSS(state.elapsedSeconds);
+      const formatted = KFTimerStore.formatHHMMSS(state.elapsedSeconds);
+      stopwatchTime.textContent = formatted;
       stopwatchTime.classList.toggle("text-coral", state.isRunning && !state.isPaused);
       stopwatchTime.classList.toggle("text-pinkring", !state.isRunning || state.isPaused);
 
       if (!state.isRunning) {
         stopwatchStatus.textContent = "Tekan Start untuk menghitung durasi belajar";
+        document.title = DEFAULT_TITLE;
       } else if (state.isPaused) {
         stopwatchStatus.textContent = "Sesi dijeda";
+        document.title = `⏸ ${formatted} — KawanFokus`;
       } else {
         stopwatchStatus.textContent = "Stopwatch sedang berjalan...";
+        document.title = `${formatted} — KawanFokus`;
       }
       stopLabel.textContent = state.elapsedSeconds >= 60 ? "Selesai" : "Stop";
     } else {
+      const formatted = KFTimerStore.formatMMSS(state.remainingSeconds);
       dialLabel.textContent =
         state.mode === "pomodoro" ? state.pomoLabel : "Custom Session";
-      dialTime.textContent = formatMMSS(state.remainingSeconds);
+      dialTime.textContent = formatted;
       updateRing();
 
       if (!state.isRunning) {
         dialStatus.textContent = "Siap dimulai";
+        document.title = DEFAULT_TITLE;
       } else if (state.isPaused) {
         dialStatus.textContent = "Sesi dijeda";
+        document.title = `⏸ ${formatted} — KawanFokus`;
       } else {
         dialStatus.textContent = "Tetap fokus!";
+        document.title = `${formatted} — KawanFokus`;
       }
       stopLabel.textContent = "Stop";
     }
 
-    // Controls visibility
     btnStart.classList.toggle("hidden", state.isRunning);
     runningControls.classList.toggle("hidden", !state.isRunning);
 
@@ -169,6 +163,7 @@
     state.isPaused = false;
     state.activeSessionId = null;
     state.elapsedSeconds = 0;
+    state.isCompleting = false;
 
     if (state.mode === "pomodoro") {
       state.totalSeconds = state.pomoMinutes * 60;
@@ -183,6 +178,57 @@
     renderUI();
   }
 
+  function syncFromStore() {
+    const saved = KFTimerStore.get();
+    if (!saved) return;
+
+    if (saved.mode === "stopwatch") {
+      state.elapsedSeconds = KFTimerStore.getElapsedSeconds(saved);
+      renderUI();
+    } else {
+      state.remainingSeconds = KFTimerStore.getRemainingSeconds(saved);
+      renderUI();
+      if (state.remainingSeconds <= 0 && !saved.isPaused && !state.isCompleting) {
+        completeSession();
+      }
+    }
+  }
+
+  function startTicking() {
+    clearInterval(state.intervalId);
+    state.intervalId = setInterval(syncFromStore, 500);
+  }
+
+  function restoreActiveTimerIfAny() {
+    const saved = KFTimerStore.get();
+    if (!saved) return false;
+
+    state.mode = saved.mode || "pomodoro";
+    state.activeSessionId = saved.sessionId;
+    state.isRunning = true;
+    state.isPaused = Boolean(saved.isPaused);
+    state.totalSeconds = saved.totalSeconds || 0;
+
+    if (state.mode === "pomodoro") {
+      state.pomoMinutes = saved.durationMinutes || 25;
+      state.pomoLabel = saved.label || "Pomodoro Session";
+      highlightPomoChip();
+    } else if (state.mode === "custom") {
+      state.customMinutes = saved.durationMinutes || 45;
+      highlightCustomChip();
+    }
+
+    if (saved.goalId) {
+      goalSelect.value = String(saved.goalId);
+    }
+
+    syncFromStore();
+    if (state.isRunning) {
+      startTicking();
+    }
+    return true;
+  }
+
   async function loadGoals() {
     try {
       const res = await fetch("/api/goals", { headers: KFAuth.getHeaders() });
@@ -195,6 +241,11 @@
         opt.textContent = `${g.course_name} — ${g.title}`;
         goalSelect.appendChild(opt);
       });
+
+      const saved = KFTimerStore.get();
+      if (saved && saved.goalId) {
+        goalSelect.value = String(saved.goalId);
+      }
     } catch (_) {
       // Abaikan jika gagal memuat dropdown opsional
     }
@@ -222,6 +273,13 @@
         ? state.customMinutes
         : 0;
 
+    const label =
+      state.mode === "pomodoro"
+        ? state.pomoLabel
+        : state.mode === "custom"
+        ? "Custom Session"
+        : "Stopwatch";
+
     const goalId = goalSelect.value ? Number(goalSelect.value) : null;
 
     btnStart.disabled = true;
@@ -240,20 +298,34 @@
         return;
       }
 
+      const nowMs = Date.now();
+      const totalSeconds = durationMinutes * 60;
+
       state.activeSessionId = data.id;
       state.isRunning = true;
       state.isPaused = false;
+      state.totalSeconds = totalSeconds;
+      state.remainingSeconds = totalSeconds;
+      state.elapsedSeconds = 0;
 
-      if (state.mode === "stopwatch") {
-        state.elapsedSeconds = 0;
-      } else {
-        state.totalSeconds = durationMinutes * 60;
-        state.remainingSeconds = state.totalSeconds;
-      }
+      KFTimerStore.save({
+        userId: user.user_id,
+        sessionId: data.id,
+        mode: state.mode,
+        label,
+        durationMinutes,
+        totalSeconds,
+        goalId,
+        isPaused: false,
+        targetEndMs: state.mode === "stopwatch" ? 0 : nowMs + totalSeconds * 1000,
+        pausedRemainingMs: 0,
+        startedAtMs: nowMs,
+        elapsedBeforePauseMs: 0,
+      });
 
       renderUI();
       startTicking();
-      showToast("Sesi fokus dimulai. Semangat!", "success");
+      showToast("Sesi fokus dimulai. Aman pindah tab!", "success");
     } catch (_) {
       showToast("Tidak dapat terhubung ke server.", "error");
     } finally {
@@ -261,29 +333,11 @@
     }
   }
 
-  function startTicking() {
-    clearInterval(state.intervalId);
-    state.intervalId = setInterval(() => {
-      if (state.isPaused) return;
-
-      if (state.mode === "stopwatch") {
-        state.elapsedSeconds += 1;
-        renderUI();
-      } else {
-        state.remainingSeconds -= 1;
-        renderUI();
-
-        if (state.remainingSeconds <= 0) {
-          completeSession();
-        }
-      }
-    }, 1000);
-  }
-
   async function finishSession(status, durationOverride = null) {
     const sessionId = state.activeSessionId;
     clearInterval(state.intervalId);
     state.intervalId = null;
+    KFTimerStore.clear();
 
     if (sessionId) {
       const payload = { status };
@@ -306,6 +360,8 @@
   }
 
   async function completeSession() {
+    if (state.isCompleting) return;
+    state.isCompleting = true;
     await finishSession("completed");
     showToast("Sesi fokus selesai! Progres tercatat.", "success");
   }
@@ -323,8 +379,33 @@
 
   function togglePause() {
     if (!state.isRunning) return;
-    state.isPaused = !state.isPaused;
-    renderUI();
+    const saved = KFTimerStore.get();
+    if (!saved) return;
+
+    const nowMs = Date.now();
+    if (!state.isPaused) {
+      // Sedang jalan -> Jeda
+      state.isPaused = true;
+      saved.isPaused = true;
+      if (state.mode === "stopwatch") {
+        saved.elapsedBeforePauseMs =
+          (saved.elapsedBeforePauseMs || 0) + (nowMs - saved.startedAtMs);
+      } else {
+        saved.pausedRemainingMs = Math.max(0, saved.targetEndMs - nowMs);
+      }
+    } else {
+      // Sedang jeda -> Lanjutkan
+      state.isPaused = false;
+      saved.isPaused = false;
+      if (state.mode === "stopwatch") {
+        saved.startedAtMs = nowMs;
+      } else {
+        saved.targetEndMs = nowMs + (saved.pausedRemainingMs || 0);
+      }
+    }
+
+    KFTimerStore.save(saved);
+    syncFromStore();
   }
 
   // Event Listeners
@@ -378,10 +459,19 @@
   btnStop.addEventListener("click", stopSession);
   btnPause.addEventListener("click", togglePause);
 
+  // Langsung sinkronkan saat pengguna kembali dari tab browser lain
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && state.isRunning) {
+      syncFromStore();
+    }
+  });
+
   // Init
   highlightPomoChip();
   highlightCustomChip();
-  resetClockToModeDefaults();
+  if (!restoreActiveTimerIfAny()) {
+    resetClockToModeDefaults();
+  }
   loadGoals();
   loadTodayStats();
 })();
