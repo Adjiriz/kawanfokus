@@ -148,32 +148,165 @@
       </button>
     </div>
 
-    <!-- Pomodoro Sub-Presets -->
-    <div id="pomodoro-presets" class="flex items-center justify-center gap-2 mt-5">
-      <button
-        type="button"
-        data-pomo-minutes="25"
-        data-pomo-label="Pomodoro Session"
-        class="pomo-chip px-3.5 py-1.5 rounded-full text-[11px] font-semibold bg-navy text-white transition"
-      >
-        Focus 25m
-      </button>
-      <button
-        type="button"
-        data-pomo-minutes="5"
-        data-pomo-label="Short Break"
-        class="pomo-chip px-3.5 py-1.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-500 hover:text-navy transition"
-      >
-        Short 5m
-      </button>
-      <button
-        type="button"
-        data-pomo-minutes="15"
-        data-pomo-label="Long Break"
-        class="pomo-chip px-3.5 py-1.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-500 hover:text-navy transition"
-      >
-        Long 15m
-      </button>
+    <!-- Pomodoro Cycle Indicator + 4 Custom Numeric Settings -->
+    <div id="pomodoro-presets" class="w-full mt-5 space-y-3">
+      <!-- Cycle Status Bar -->
+      <div class="flex items-center justify-between px-3.5 py-2 rounded-2xl bg-slate-50 border border-slate-100">
+        <div class="flex items-center gap-2">
+          <div id="pomo-cycle-dots" class="flex items-center gap-1"></div>
+          <span id="pomo-cycle-text" class="text-[11px] font-semibold text-navy">Fokus 1/4</span>
+        </div>
+        <button
+          id="btn-pomo-reset-cycle"
+          type="button"
+          class="text-[11px] font-medium text-slate-400 hover:text-coral transition"
+        >
+          Reset Siklus
+        </button>
+      </div>
+
+      <!-- 4 Settings with - [number] + -->
+      <div id="pomodoro-settings-grid" class="grid grid-cols-2 gap-2.5">
+        <!-- Fokus (menit) -->
+        <div class="rounded-2xl border border-slate-100 bg-white p-3 shadow-sm">
+          <label for="input-pomo-focus" class="block text-[10px] font-semibold text-slate-500 mb-2">
+            Fokus (menit)
+          </label>
+          <div class="flex items-center justify-between gap-1.5">
+            <button
+              type="button"
+              data-step-target="focus"
+              data-step-delta="-1"
+              aria-label="Kurangi menit fokus"
+              class="pomo-step-btn w-7 h-7 rounded-full bg-slate-100 hover:bg-navy hover:text-white text-navy font-bold text-sm flex items-center justify-center transition active:scale-95"
+            >
+              &minus;
+            </button>
+            <input
+              id="input-pomo-focus"
+              type="number"
+              min="1"
+              max="120"
+              value="25"
+              class="w-12 text-center text-sm font-bold text-navy bg-transparent focus:outline-none tabular-nums"
+            />
+            <button
+              type="button"
+              data-step-target="focus"
+              data-step-delta="1"
+              aria-label="Tambah menit fokus"
+              class="pomo-step-btn w-7 h-7 rounded-full bg-slate-100 hover:bg-navy hover:text-white text-navy font-bold text-sm flex items-center justify-center transition active:scale-95"
+            >
+              +
+            </button>
+          </div>
+        </div>
+
+        <!-- Istirahat (menit) -->
+        <div class="rounded-2xl border border-slate-100 bg-white p-3 shadow-sm">
+          <label for="input-pomo-short" class="block text-[10px] font-semibold text-slate-500 mb-2">
+            Istirahat (menit)
+          </label>
+          <div class="flex items-center justify-between gap-1.5">
+            <button
+              type="button"
+              data-step-target="short"
+              data-step-delta="-1"
+              aria-label="Kurangi menit istirahat"
+              class="pomo-step-btn w-7 h-7 rounded-full bg-slate-100 hover:bg-navy hover:text-white text-navy font-bold text-sm flex items-center justify-center transition active:scale-95"
+            >
+              &minus;
+            </button>
+            <input
+              id="input-pomo-short"
+              type="number"
+              min="1"
+              max="60"
+              value="5"
+              class="w-12 text-center text-sm font-bold text-navy bg-transparent focus:outline-none tabular-nums"
+            />
+            <button
+              type="button"
+              data-step-target="short"
+              data-step-delta="1"
+              aria-label="Tambah menit istirahat"
+              class="pomo-step-btn w-7 h-7 rounded-full bg-slate-100 hover:bg-navy hover:text-white text-navy font-bold text-sm flex items-center justify-center transition active:scale-95"
+            >
+              +
+            </button>
+          </div>
+        </div>
+
+        <!-- Istirahat Panjang (menit) -->
+        <div class="rounded-2xl border border-slate-100 bg-white p-3 shadow-sm">
+          <label for="input-pomo-long" class="block text-[10px] font-semibold text-slate-500 mb-2">
+            Istirahat Panjang (menit)
+          </label>
+          <div class="flex items-center justify-between gap-1.5">
+            <button
+              type="button"
+              data-step-target="long"
+              data-step-delta="-1"
+              aria-label="Kurangi menit istirahat panjang"
+              class="pomo-step-btn w-7 h-7 rounded-full bg-slate-100 hover:bg-navy hover:text-white text-navy font-bold text-sm flex items-center justify-center transition active:scale-95"
+            >
+              &minus;
+            </button>
+            <input
+              id="input-pomo-long"
+              type="number"
+              min="1"
+              max="60"
+              value="15"
+              class="w-12 text-center text-sm font-bold text-navy bg-transparent focus:outline-none tabular-nums"
+            />
+            <button
+              type="button"
+              data-step-target="long"
+              data-step-delta="1"
+              aria-label="Tambah menit istirahat panjang"
+              class="pomo-step-btn w-7 h-7 rounded-full bg-slate-100 hover:bg-navy hover:text-white text-navy font-bold text-sm flex items-center justify-center transition active:scale-95"
+            >
+              +
+            </button>
+          </div>
+        </div>
+
+        <!-- Istirahat Panjang Setelah (x fokus) -->
+        <div class="rounded-2xl border border-slate-100 bg-white p-3 shadow-sm">
+          <label for="input-pomo-cycles" class="block text-[10px] font-semibold text-slate-500 mb-2">
+            Istirahat Panjang Tiap (x fokus)
+          </label>
+          <div class="flex items-center justify-between gap-1.5">
+            <button
+              type="button"
+              data-step-target="cycles"
+              data-step-delta="-1"
+              aria-label="Kurangi jumlah fokus sebelum istirahat panjang"
+              class="pomo-step-btn w-7 h-7 rounded-full bg-slate-100 hover:bg-navy hover:text-white text-navy font-bold text-sm flex items-center justify-center transition active:scale-95"
+            >
+              &minus;
+            </button>
+            <input
+              id="input-pomo-cycles"
+              type="number"
+              min="2"
+              max="10"
+              value="4"
+              class="w-12 text-center text-sm font-bold text-navy bg-transparent focus:outline-none tabular-nums"
+            />
+            <button
+              type="button"
+              data-step-target="cycles"
+              data-step-delta="1"
+              aria-label="Tambah jumlah fokus sebelum istirahat panjang"
+              class="pomo-step-btn w-7 h-7 rounded-full bg-slate-100 hover:bg-navy hover:text-white text-navy font-bold text-sm flex items-center justify-center transition active:scale-95"
+            >
+              +
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
 
     <!-- Custom Timer Presets -->

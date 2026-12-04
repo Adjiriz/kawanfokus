@@ -1,5 +1,5 @@
 /**
- * KawanFokus — Focus Timer (Pomodoro, Custom Timer, Stopwatch)
+ * KawanFokus — Focus Timer (Pomodoro dengan siklus kustom, Custom Timer, Stopwatch)
  * Menggunakan timestamp di localStorage (KFTimerStore) agar tetap berjalan
  * akurat saat pindah tab browser maupun berpindah halaman di dalam aplikasi.
  */
@@ -9,11 +9,47 @@
 
   const RING_CIRCUMFERENCE = 2 * Math.PI * 96; // r = 96 -> ~603.19
   const DEFAULT_TITLE = document.title;
+  const POMO_SETTINGS_KEY = `kf_pomo_settings_${user.user_id}`;
+
+  const LIMITS = {
+    focus: { min: 1, max: 120, fallback: 25 },
+    short: { min: 1, max: 60, fallback: 5 },
+    long: { min: 1, max: 60, fallback: 15 },
+    cycles: { min: 2, max: 10, fallback: 4 },
+  };
+
+  function clampSetting(key, val) {
+    const rule = LIMITS[key];
+    const num = parseInt(val, 10);
+    if (Number.isNaN(num)) return rule.fallback;
+    return Math.max(rule.min, Math.min(rule.max, num));
+  }
+
+  function loadPomoSettings() {
+    try {
+      const raw = localStorage.getItem(POMO_SETTINGS_KEY);
+      if (!raw) return { focus: 25, short: 5, long: 15, cycles: 4 };
+      const parsed = JSON.parse(raw);
+      return {
+        focus: clampSetting("focus", parsed.focus),
+        short: clampSetting("short", parsed.short),
+        long: clampSetting("long", parsed.long),
+        cycles: clampSetting("cycles", parsed.cycles),
+      };
+    } catch (_) {
+      return { focus: 25, short: 5, long: 15, cycles: 4 };
+    }
+  }
+
+  function savePomoSettings(settings) {
+    localStorage.setItem(POMO_SETTINGS_KEY, JSON.stringify(settings));
+  }
 
   const state = {
     mode: "pomodoro", // 'pomodoro' | 'custom' | 'stopwatch'
-    pomoMinutes: 25,
-    pomoLabel: "Pomodoro Session",
+    pomoSettings: loadPomoSettings(),
+    pomoPhase: "focus", // 'focus' | 'short_break' | 'long_break'
+    pomoCompletedInCycle: 0, // 0 .. cycles - 1
     customMinutes: 45,
     totalSeconds: 25 * 60,
     remainingSeconds: 25 * 60,
@@ -40,8 +76,19 @@
   const btnMinus = document.getElementById("btn-minus");
   const btnPlus = document.getElementById("btn-plus");
   const pomoPresets = document.getElementById("pomodoro-presets");
+  const pomoSettingsGrid = document.getElementById("pomodoro-settings-grid");
+  const pomoCycleDots = document.getElementById("pomo-cycle-dots");
+  const pomoCycleText = document.getElementById("pomo-cycle-text");
+  const btnPomoResetCycle = document.getElementById("btn-pomo-reset-cycle");
+  const pomoInputs = {
+    focus: document.getElementById("input-pomo-focus"),
+    short: document.getElementById("input-pomo-short"),
+    long: document.getElementById("input-pomo-long"),
+    cycles: document.getElementById("input-pomo-cycles"),
+  };
+  const pomoStepButtons = document.querySelectorAll(".pomo-step-btn");
+
   const customPresets = document.getElementById("custom-presets");
-  const pomoChips = document.querySelectorAll(".pomo-chip");
   const customChips = document.querySelectorAll(".custom-chip");
 
   const btnStart = document.getElementById("btn-start");
@@ -57,6 +104,49 @@
   const statMinutes = document.getElementById("stat-minutes");
   const statStreak = document.getElementById("stat-streak");
 
+  function getCurrentPomoMinutes() {
+    if (state.pomoPhase === "short_break") return state.pomoSettings.short;
+    if (state.pomoPhase === "long_break") return state.pomoSettings.long;
+    return state.pomoSettings.focus;
+  }
+
+  function getCurrentPomoLabel() {
+    if (state.pomoPhase === "short_break") return "Istirahat";
+    if (state.pomoPhase === "long_break") return "Istirahat Panjang";
+    return "Pomodoro Fokus";
+  }
+
+  function syncPomoInputsUI() {
+    pomoInputs.focus.value = String(state.pomoSettings.focus);
+    pomoInputs.short.value = String(state.pomoSettings.short);
+    pomoInputs.long.value = String(state.pomoSettings.long);
+    pomoInputs.cycles.value = String(state.pomoSettings.cycles);
+  }
+
+  function renderCycleIndicator() {
+    const total = state.pomoSettings.cycles;
+    const completed = state.pomoCompletedInCycle;
+
+    pomoCycleDots.innerHTML = Array.from({ length: total }, (_, idx) => {
+      let cls = "bg-slate-200";
+      if (idx < completed) {
+        cls = "bg-coral";
+      } else if (idx === completed && state.pomoPhase === "focus") {
+        cls = "bg-navy";
+      }
+      return `<span class="w-2.5 h-2.5 rounded-full ${cls} transition-colors"></span>`;
+    }).join("");
+
+    if (state.pomoPhase === "short_break") {
+      pomoCycleText.textContent = `Istirahat (${completed}/${total} fokus selesai)`;
+    } else if (state.pomoPhase === "long_break") {
+      pomoCycleText.textContent = `Istirahat Panjang (${total}/${total} fokus selesai)`;
+    } else {
+      const currentNum = Math.min(total, completed + 1);
+      pomoCycleText.textContent = `Fokus ${currentNum}/${total}`;
+    }
+  }
+
   function updateRing() {
     if (state.totalSeconds <= 0) {
       ringProgress.style.strokeDashoffset = "0";
@@ -65,6 +155,10 @@
     const ratio = state.remainingSeconds / state.totalSeconds;
     const offset = RING_CIRCUMFERENCE * (1 - ratio);
     ringProgress.style.strokeDashoffset = String(offset);
+
+    // Ganti warna ring saat fase istirahat agar mudah dibedakan
+    const isBreak = state.mode === "pomodoro" && state.pomoPhase !== "focus";
+    ringProgress.setAttribute("stroke", isBreak ? "#A2D2E2" : "#E85063");
   }
 
   function renderUI() {
@@ -81,15 +175,21 @@
     stopwatchSection.classList.toggle("hidden", !isStopwatch);
     stopwatchSection.classList.toggle("flex", isStopwatch);
 
+    const isPomo = state.mode === "pomodoro";
     const isCustomIdle = state.mode === "custom" && !state.isRunning;
-    const isPomoIdle = state.mode === "pomodoro" && !state.isRunning;
 
     btnMinus.classList.toggle("hidden", !isCustomIdle);
     btnPlus.classList.toggle("hidden", !isCustomIdle);
-    pomoPresets.classList.toggle("hidden", !isPomoIdle);
+    pomoPresets.classList.toggle("hidden", !isPomo);
+    pomoSettingsGrid.classList.toggle("hidden", !isPomo || state.isRunning);
+    btnPomoResetCycle.classList.toggle("hidden", state.isRunning);
     customPresets.classList.toggle("hidden", !isCustomIdle);
 
     goalSelect.disabled = state.isRunning;
+
+    if (isPomo) {
+      renderCycleIndicator();
+    }
 
     if (isStopwatch) {
       const formatted = KFTimerStore.formatHHMMSS(state.elapsedSeconds);
@@ -107,24 +207,32 @@
         stopwatchStatus.textContent = "Stopwatch sedang berjalan...";
         document.title = `${formatted} — KawanFokus`;
       }
+      btnStart.textContent = "Start Session";
       stopLabel.textContent = state.elapsedSeconds >= 60 ? "Selesai" : "Stop";
     } else {
       const formatted = KFTimerStore.formatMMSS(state.remainingSeconds);
-      dialLabel.textContent =
-        state.mode === "pomodoro" ? state.pomoLabel : "Custom Session";
+      const isBreak = isPomo && state.pomoPhase !== "focus";
+      dialLabel.textContent = isPomo ? getCurrentPomoLabel() : "Custom Session";
+      dialLabel.className = isBreak
+        ? "text-xs font-medium text-navy/70 mb-1"
+        : "text-xs font-medium text-coral/80 mb-1";
       dialTime.textContent = formatted;
+      dialTime.className = isBreak
+        ? "text-[44px] leading-none font-bold text-navy tabular-nums tracking-tight"
+        : "text-[44px] leading-none font-bold text-coral tabular-nums tracking-tight";
       updateRing();
 
       if (!state.isRunning) {
-        dialStatus.textContent = "Siap dimulai";
+        dialStatus.textContent = isBreak ? "Waktunya istirahat sejenak" : "Siap dimulai";
         document.title = DEFAULT_TITLE;
       } else if (state.isPaused) {
         dialStatus.textContent = "Sesi dijeda";
         document.title = `⏸ ${formatted} — KawanFokus`;
       } else {
-        dialStatus.textContent = "Tetap fokus!";
+        dialStatus.textContent = isBreak ? "Nikmati istirahatmu" : "Tetap fokus!";
         document.title = `${formatted} — KawanFokus`;
       }
+      btnStart.textContent = isBreak ? "Start Break" : "Start Session";
       stopLabel.textContent = "Stop";
     }
 
@@ -134,16 +242,6 @@
     iconPause.classList.toggle("hidden", state.isPaused);
     iconPlay.classList.toggle("hidden", !state.isPaused);
     pauseLabel.textContent = state.isPaused ? "Lanjut" : "Pause";
-  }
-
-  function highlightPomoChip() {
-    pomoChips.forEach((chip) => {
-      const mins = Number(chip.dataset.pomoMinutes);
-      const active = mins === state.pomoMinutes;
-      chip.className = active
-        ? "pomo-chip px-3.5 py-1.5 rounded-full text-[11px] font-semibold bg-navy text-white transition"
-        : "pomo-chip px-3.5 py-1.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-500 hover:text-navy transition";
-    });
   }
 
   function highlightCustomChip() {
@@ -166,7 +264,7 @@
     state.isCompleting = false;
 
     if (state.mode === "pomodoro") {
-      state.totalSeconds = state.pomoMinutes * 60;
+      state.totalSeconds = getCurrentPomoMinutes() * 60;
       state.remainingSeconds = state.totalSeconds;
     } else if (state.mode === "custom") {
       state.totalSeconds = state.customMinutes * 60;
@@ -204,15 +302,14 @@
     if (!saved) return false;
 
     state.mode = saved.mode || "pomodoro";
-    state.activeSessionId = saved.sessionId;
+    state.activeSessionId = saved.sessionId || null;
     state.isRunning = true;
     state.isPaused = Boolean(saved.isPaused);
     state.totalSeconds = saved.totalSeconds || 0;
 
     if (state.mode === "pomodoro") {
-      state.pomoMinutes = saved.durationMinutes || 25;
-      state.pomoLabel = saved.label || "Pomodoro Session";
-      highlightPomoChip();
+      state.pomoPhase = saved.pomoPhase || "focus";
+      state.pomoCompletedInCycle = saved.pomoCompletedInCycle || 0;
     } else if (state.mode === "custom") {
       state.customMinutes = saved.durationMinutes || 45;
       highlightCustomChip();
@@ -266,16 +363,17 @@
   }
 
   async function startSession() {
+    const isBreak = state.mode === "pomodoro" && state.pomoPhase !== "focus";
     const durationMinutes =
       state.mode === "pomodoro"
-        ? state.pomoMinutes
+        ? getCurrentPomoMinutes()
         : state.mode === "custom"
         ? state.customMinutes
         : 0;
 
     const label =
       state.mode === "pomodoro"
-        ? state.pomoLabel
+        ? getCurrentPomoLabel()
         : state.mode === "custom"
         ? "Custom Session"
         : "Stopwatch";
@@ -284,24 +382,30 @@
 
     btnStart.disabled = true;
     try {
-      const res = await fetch("/api/sessions", {
-        method: "POST",
-        headers: KFAuth.getHeaders(),
-        body: JSON.stringify({
-          duration_minutes: durationMinutes,
-          goal_id: goalId,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        showToast(data.error || "Gagal memulai sesi.", "error");
-        return;
+      let sessionId = null;
+
+      // Hanya fase fokus (bukan istirahat) yang dicatat ke tabel focus_sessions
+      if (!isBreak) {
+        const res = await fetch("/api/sessions", {
+          method: "POST",
+          headers: KFAuth.getHeaders(),
+          body: JSON.stringify({
+            duration_minutes: durationMinutes,
+            goal_id: goalId,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showToast(data.error || "Gagal memulai sesi.", "error");
+          return;
+        }
+        sessionId = data.id;
       }
 
       const nowMs = Date.now();
       const totalSeconds = durationMinutes * 60;
 
-      state.activeSessionId = data.id;
+      state.activeSessionId = sessionId;
       state.isRunning = true;
       state.isPaused = false;
       state.totalSeconds = totalSeconds;
@@ -310,8 +414,10 @@
 
       KFTimerStore.save({
         userId: user.user_id,
-        sessionId: data.id,
+        sessionId,
         mode: state.mode,
+        pomoPhase: state.pomoPhase,
+        pomoCompletedInCycle: state.pomoCompletedInCycle,
         label,
         durationMinutes,
         totalSeconds,
@@ -325,7 +431,10 @@
 
       renderUI();
       startTicking();
-      showToast("Sesi fokus dimulai. Aman pindah tab!", "success");
+      showToast(
+        isBreak ? `${label} dimulai!` : "Sesi fokus dimulai. Aman pindah tab!",
+        "success"
+      );
     } catch (_) {
       showToast("Tidak dapat terhubung ke server.", "error");
     } finally {
@@ -362,8 +471,39 @@
   async function completeSession() {
     if (state.isCompleting) return;
     state.isCompleting = true;
+
+    const wasMode = state.mode;
+    const wasPhase = state.pomoPhase;
+
     await finishSession("completed");
-    showToast("Sesi fokus selesai! Progres tercatat.", "success");
+
+    if (wasMode === "pomodoro") {
+      if (wasPhase === "focus") {
+        state.pomoCompletedInCycle += 1;
+        if (state.pomoCompletedInCycle >= state.pomoSettings.cycles) {
+          state.pomoPhase = "long_break";
+          showToast(
+            `Fokus selesai! Waktunya Istirahat Panjang (${state.pomoSettings.long}m).`,
+            "success"
+          );
+        } else {
+          state.pomoPhase = "short_break";
+          showToast(
+            `Fokus selesai! Waktunya Istirahat (${state.pomoSettings.short}m).`,
+            "success"
+          );
+        }
+      } else {
+        if (wasPhase === "long_break") {
+          state.pomoCompletedInCycle = 0;
+        }
+        state.pomoPhase = "focus";
+        showToast("Istirahat selesai! Siap lanjut fokus lagi.", "info");
+      }
+      resetClockToModeDefaults();
+    } else {
+      showToast("Sesi fokus selesai! Progres tercatat.", "success");
+    }
   }
 
   async function stopSession() {
@@ -384,7 +524,6 @@
 
     const nowMs = Date.now();
     if (!state.isPaused) {
-      // Sedang jalan -> Jeda
       state.isPaused = true;
       saved.isPaused = true;
       if (state.mode === "stopwatch") {
@@ -394,7 +533,6 @@
         saved.pausedRemainingMs = Math.max(0, saved.targetEndMs - nowMs);
       }
     } else {
-      // Sedang jeda -> Lanjutkan
       state.isPaused = false;
       saved.isPaused = false;
       if (state.mode === "stopwatch") {
@@ -408,7 +546,41 @@
     syncFromStore();
   }
 
-  // Event Listeners
+  function updatePomoSetting(key, newVal) {
+    if (state.isRunning) return;
+    state.pomoSettings[key] = clampSetting(key, newVal);
+    if (state.pomoCompletedInCycle >= state.pomoSettings.cycles) {
+      state.pomoCompletedInCycle = 0;
+    }
+    savePomoSettings(state.pomoSettings);
+    syncPomoInputsUI();
+    resetClockToModeDefaults();
+  }
+
+  // Event Listeners — Pomodoro Settings (+ / - dan input angka langsung)
+  pomoStepButtons.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const key = btn.dataset.stepTarget;
+      const delta = Number(btn.dataset.stepDelta);
+      updatePomoSetting(key, state.pomoSettings[key] + delta);
+    });
+  });
+
+  Object.entries(pomoInputs).forEach(([key, inputEl]) => {
+    inputEl.addEventListener("change", () => {
+      updatePomoSetting(key, inputEl.value);
+    });
+  });
+
+  btnPomoResetCycle.addEventListener("click", () => {
+    if (state.isRunning) return;
+    state.pomoPhase = "focus";
+    state.pomoCompletedInCycle = 0;
+    resetClockToModeDefaults();
+    showToast("Siklus Pomodoro direset ke Fokus 1.", "info");
+  });
+
+  // Event Listeners — Mode & Custom Timer
   modeTabs.forEach((tab) => {
     tab.addEventListener("click", () => {
       const nextMode = tab.dataset.mode;
@@ -418,16 +590,6 @@
         return;
       }
       state.mode = nextMode;
-      resetClockToModeDefaults();
-    });
-  });
-
-  pomoChips.forEach((chip) => {
-    chip.addEventListener("click", () => {
-      if (state.isRunning) return;
-      state.pomoMinutes = Number(chip.dataset.pomoMinutes);
-      state.pomoLabel = chip.dataset.pomoLabel;
-      highlightPomoChip();
       resetClockToModeDefaults();
     });
   });
@@ -459,7 +621,6 @@
   btnStop.addEventListener("click", stopSession);
   btnPause.addEventListener("click", togglePause);
 
-  // Langsung sinkronkan saat pengguna kembali dari tab browser lain
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden && state.isRunning) {
       syncFromStore();
@@ -467,7 +628,7 @@
   });
 
   // Init
-  highlightPomoChip();
+  syncPomoInputsUI();
   highlightCustomChip();
   if (!restoreActiveTimerIfAny()) {
     resetClockToModeDefaults();
