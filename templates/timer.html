@@ -4,25 +4,295 @@
 {% block title %}Focus Timer — KawanFokus{% endblock %}
 
 {% block content %}
-<main class="flex-1 px-6 pt-12 pb-28 flex flex-col items-center justify-center text-center animate-fade-up">
-  <div class="w-20 h-20 rounded-3xl bg-cream border-2 border-skyring flex items-center justify-center mb-5">
-    <svg class="w-10 h-10 text-navy" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
-      <circle cx="12" cy="13" r="8" />
-      <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v4l2.5 2.5M9.5 2.5h5M12 2.5V5" />
-    </svg>
-  </div>
-  <span class="text-[11px] font-medium uppercase tracking-wider text-coral bg-red-50 px-3 py-1 rounded-full mb-3">
-    Coming Soon
-  </span>
-  <h1 class="text-2xl font-bold text-navy">Focus Timer</h1>
-  <p class="text-sm text-slate-500 mt-2 max-w-[260px]">
-    Halaman Focus Timer untuk menjalankan sesi Pomodoro dan jeda terukur akan dibangun pada tahap berikutnya.
-  </p>
-  <a
-    href="/home"
-    class="mt-7 rounded-full bg-navy hover:bg-navy-dark text-white text-xs font-medium px-6 py-3 transition-colors"
+<main class="flex-1 px-6 pt-10 pb-28 flex flex-col animate-fade-up">
+  <!-- Header -->
+  <header class="text-center mb-6">
+    <h1 class="text-2xl font-bold text-navy tracking-tight">Focus Timer</h1>
+    <p id="timer-subtitle" class="text-xs text-slate-400 mt-1">
+      Pilih mode fokus dan mulai sesi belajarmu
+    </p>
+  </header>
+
+  <!-- Mode Switcher (Pomodoro / Timer / Stopwatch) -->
+  <div
+    role="tablist"
+    aria-label="Mode Focus Timer"
+    class="grid grid-cols-3 gap-1.5 p-1.5 rounded-full bg-slate-100/90 mb-6"
   >
-    Kembali ke Home
-  </a>
+    <button
+      id="tab-pomodoro"
+      type="button"
+      role="tab"
+      aria-selected="true"
+      data-mode="pomodoro"
+      class="mode-tab rounded-full py-2 text-xs font-semibold transition-all bg-pinkring text-navy shadow-sm"
+    >
+      Pomodoro
+    </button>
+    <button
+      id="tab-custom"
+      type="button"
+      role="tab"
+      aria-selected="false"
+      data-mode="custom"
+      class="mode-tab rounded-full py-2 text-xs font-medium transition-all text-slate-500 hover:text-navy"
+    >
+      Timer
+    </button>
+    <button
+      id="tab-stopwatch"
+      type="button"
+      role="tab"
+      aria-selected="false"
+      data-mode="stopwatch"
+      class="mode-tab rounded-full py-2 text-xs font-medium transition-all text-slate-500 hover:text-navy"
+    >
+      Stopwatch
+    </button>
+  </div>
+
+  <!-- Optional Goal Selector -->
+  <div class="mb-6">
+    <label for="goal-select" class="sr-only">Target belajar (opsional)</label>
+    <div class="relative">
+      <select
+        id="goal-select"
+        class="w-full appearance-none rounded-2xl border border-slate-200 bg-slate-50/70 px-4 py-2.5 pr-9 text-xs font-medium text-navy focus:border-skyring focus:bg-white focus:outline-none transition"
+      >
+        <option value="">Fokus bebas (tanpa target khusus)</option>
+      </select>
+      <svg
+        class="w-4 h-4 text-slate-400 pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        viewBox="0 0 24 24"
+      >
+        <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+      </svg>
+    </div>
+  </div>
+
+  <!-- Dial Container (Pomodoro & Custom Timer) -->
+  <section id="ring-section" class="flex flex-col items-center justify-center my-2">
+    <div class="flex items-center justify-center gap-3 w-full">
+      <!-- Minus Button (Custom Mode Only) -->
+      <button
+        id="btn-minus"
+        type="button"
+        aria-label="Kurangi 5 menit"
+        class="hidden w-10 h-10 rounded-full border border-slate-200 bg-white hover:border-navy hover:text-navy text-slate-500 flex items-center justify-center text-lg font-semibold shadow-sm transition active:scale-95"
+      >
+        &minus;
+      </button>
+
+      <!-- Circular SVG Progress Ring -->
+      <div class="relative w-60 h-60 flex items-center justify-center">
+        <svg class="w-full h-full -rotate-90" viewBox="0 0 220 220" aria-hidden="true">
+          <!-- Track -->
+          <circle
+            cx="110"
+            cy="110"
+            r="96"
+            fill="none"
+            stroke="#FAD8E0"
+            stroke-width="12"
+          />
+          <!-- Progress -->
+          <circle
+            id="timer-ring-progress"
+            cx="110"
+            cy="110"
+            r="96"
+            fill="none"
+            stroke="#E85063"
+            stroke-width="12"
+            stroke-linecap="round"
+            stroke-dasharray="603.19"
+            stroke-dashoffset="0"
+            style="transition: stroke-dashoffset 0.35s ease;"
+          />
+        </svg>
+
+        <!-- Center Label & Time -->
+        <div class="absolute inset-0 flex flex-col items-center justify-center text-center px-4">
+          <span
+            id="dial-label"
+            class="text-xs font-medium text-coral/80 mb-1"
+          >
+            Pomodoro Session
+          </span>
+          <span
+            id="dial-time"
+            class="text-[44px] leading-none font-bold text-coral tabular-nums tracking-tight"
+          >
+            25:00
+          </span>
+          <span
+            id="dial-status"
+            class="text-[11px] font-medium text-slate-400 mt-2"
+          >
+            Siap dimulai
+          </span>
+        </div>
+      </div>
+
+      <!-- Plus Button (Custom Mode Only) -->
+      <button
+        id="btn-plus"
+        type="button"
+        aria-label="Tambah 5 menit"
+        class="hidden w-10 h-10 rounded-full border border-slate-200 bg-white hover:border-navy hover:text-navy text-slate-500 flex items-center justify-center text-lg font-semibold shadow-sm transition active:scale-95"
+      >
+        +
+      </button>
+    </div>
+
+    <!-- Pomodoro Sub-Presets -->
+    <div id="pomodoro-presets" class="flex items-center justify-center gap-2 mt-5">
+      <button
+        type="button"
+        data-pomo-minutes="25"
+        data-pomo-label="Pomodoro Session"
+        class="pomo-chip px-3.5 py-1.5 rounded-full text-[11px] font-semibold bg-navy text-white transition"
+      >
+        Focus 25m
+      </button>
+      <button
+        type="button"
+        data-pomo-minutes="5"
+        data-pomo-label="Short Break"
+        class="pomo-chip px-3.5 py-1.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-500 hover:text-navy transition"
+      >
+        Short 5m
+      </button>
+      <button
+        type="button"
+        data-pomo-minutes="15"
+        data-pomo-label="Long Break"
+        class="pomo-chip px-3.5 py-1.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-500 hover:text-navy transition"
+      >
+        Long 15m
+      </button>
+    </div>
+
+    <!-- Custom Timer Presets -->
+    <div id="custom-presets" class="hidden flex items-center justify-center gap-2 mt-5">
+      <button
+        type="button"
+        data-custom-minutes="15"
+        class="custom-chip px-3.5 py-1.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-500 hover:text-navy transition"
+      >
+        15m
+      </button>
+      <button
+        type="button"
+        data-custom-minutes="30"
+        class="custom-chip px-3.5 py-1.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-500 hover:text-navy transition"
+      >
+        30m
+      </button>
+      <button
+        type="button"
+        data-custom-minutes="45"
+        class="custom-chip px-3.5 py-1.5 rounded-full text-[11px] font-semibold bg-navy text-white transition"
+      >
+        45m
+      </button>
+      <button
+        type="button"
+        data-custom-minutes="60"
+        class="custom-chip px-3.5 py-1.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-500 hover:text-navy transition"
+      >
+        60m
+      </button>
+    </div>
+  </section>
+
+  <!-- Stopwatch Display (Stopwatch Mode) -->
+  <section id="stopwatch-section" class="hidden flex-col items-center justify-center py-14 my-2">
+    <span class="text-xs font-medium text-slate-400 mb-3">Stopwatch Session</span>
+    <div
+      id="stopwatch-time"
+      class="text-5xl font-bold text-pinkring tabular-nums tracking-wider transition-colors"
+    >
+      00:00:00
+    </div>
+    <span id="stopwatch-status" class="text-[11px] font-medium text-slate-400 mt-3">
+      Tekan Start untuk menghitung durasi belajar
+    </span>
+  </section>
+
+  <!-- Action Buttons -->
+  <div class="mt-7 flex items-center justify-center">
+    <!-- Idle CTA -->
+    <button
+      id="btn-start"
+      type="button"
+      class="w-52 rounded-full bg-navy hover:bg-navy-dark text-white text-sm font-semibold py-3.5 shadow-md transition active:scale-[0.98]"
+    >
+      Start Session
+    </button>
+
+    <!-- Running / Paused Controls (Figma: Navy X & Powder Blue Pause/Play) -->
+    <div id="running-controls" class="hidden flex items-center justify-center gap-12">
+      <div class="flex flex-col items-center gap-1.5">
+        <button
+          id="btn-stop"
+          type="button"
+          aria-label="Hentikan Sesi"
+          class="w-14 h-14 rounded-full bg-navy hover:bg-navy-dark text-white flex items-center justify-center shadow-md transition active:scale-95"
+        >
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 6l12 12M18 6L6 18" />
+          </svg>
+        </button>
+        <span id="stop-label" class="text-[11px] font-medium text-slate-500">Stop</span>
+      </div>
+
+      <div class="flex flex-col items-center gap-1.5">
+        <button
+          id="btn-pause"
+          type="button"
+          aria-label="Jeda atau Lanjutkan Sesi"
+          class="w-14 h-14 rounded-full bg-skyring hover:bg-[#8ec6d9] text-navy flex items-center justify-center shadow-md transition active:scale-95"
+        >
+          <!-- Pause Icon -->
+          <svg id="icon-pause" class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24">
+            <rect x="6" y="5" width="4" height="14" rx="1.5" />
+            <rect x="14" y="5" width="4" height="14" rx="1.5" />
+          </svg>
+          <!-- Play Icon -->
+          <svg id="icon-play" class="hidden w-6 h-6 ml-0.5" fill="currentColor" viewBox="0 0 24 24">
+            <path d="M8 5.14v14l11-7-11-7z" />
+          </svg>
+        </button>
+        <span id="pause-label" class="text-[11px] font-medium text-slate-500">Pause</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Today's Focus Summary -->
+  <section
+    aria-label="Ringkasan Fokus Hari Ini"
+    class="mt-8 rounded-2xl bg-cream/65 border border-cream px-4 py-3.5 grid grid-cols-3 divide-x divide-navy/10 text-center"
+  >
+    <div class="px-2">
+      <p class="text-[10px] font-medium text-slate-500 uppercase tracking-wide">Sesi Hari Ini</p>
+      <p id="stat-sessions" class="text-base font-bold text-navy mt-0.5">0</p>
+    </div>
+    <div class="px-2">
+      <p class="text-[10px] font-medium text-slate-500 uppercase tracking-wide">Total Fokus</p>
+      <p id="stat-minutes" class="text-base font-bold text-navy mt-0.5">0m</p>
+    </div>
+    <div class="px-2">
+      <p class="text-[10px] font-medium text-slate-500 uppercase tracking-wide">Streak</p>
+      <p id="stat-streak" class="text-base font-bold text-coral mt-0.5">0 hari</p>
+    </div>
+  </section>
 </main>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/timer.js') }}"></script>
 {% endblock %}

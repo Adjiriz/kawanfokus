@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta, timezone
 from flask import Flask, jsonify, render_template, request
 from flask_cors import CORS
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -317,6 +318,199 @@ def update_goal_status(goal_id):
         return jsonify({"error": "Target belajar tidak ditemukan."}), 404
 
     return jsonify({"id": goal_id, "status": new_status})
+
+
+# ==========================================
+# ENDPOINT SESI FOCUS TIMER (FOCUS SESSIONS)
+# ==========================================
+
+def _update_user_streak(conn, user_id):
+    """Memperbarui current_streak dan last_study_date pengguna saat sesi selesai."""
+    today_str = datetime.now().strftime("%Y-%m-%d")
+    yesterday_str = (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%d")
+
+    row = conn.execute(
+        "SELECT current_streak, last_study_date FROM users WHERE id = ?",
+        (user_id,)
+    ).fetchone()
+
+    if not row:
+        return 0
+
+    current_streak = row["current_streak"] or 0
+    last_date = row["last_study_date"]
+
+    if last_date == today_str:
+        return current_streak
+    elif last_date == yesterday_str:
+        new_streak = current_streak + 1
+    else:
+        new_streak = 1
+
+    conn.execute(
+        "UPDATE users SET current_streak = ?, last_study_date = ? WHERE id = ?",
+        (new_streak, today_str, user_id)
+    )
+    return new_streak
+
+
+@app.route("/api/sessions", methods=["GET"])
+def get_sessions():
+    """Mengambil riwayat sesi fokus, sesi aktif (jika ada), dan ringkasan hari ini."""
+    user_id = get_request_user_id()
+    conn = get_db_connection()
+
+    rows = conn.execute("""
+        SELECT fs.id, fs.goal_id, fs.duration_minutes, fs.status, fs.started_at, fs.end_time,
+               g.title AS goal_title, c.name AS course_name
+        FROM focus_sessions fs
+        LEFT JOIN goals g ON fs.goal_id = g.id
+        LEFT JOIN courses c ON g.course_id = c.id
+        WHERE fs.user_id = ?
+        ORDER BY fs.id DESC
+        LIMIT 20
+    """, (user_id,)).fetchall()
+
+    today_str = datetime.now().strftime("%Y-%m-%d")
+    today_row = conn.execute("""
+        SELECT COUNT(*) AS completed_count,
+               COALESCE(SUM(duration_minutes), 0) AS total_minutes
+        FROM focus_sessions
+        WHERE user_id = ? AND status = 'completed' AND date(started_at, 'localtime') = ?
+    """, (user_id, today_str)).fetchone()
+
+    user_row = conn.execute(
+        "SELECT current_streak FROM users WHERE id = ?",
+        (user_id,)
+    ).fetchone()
+    conn.close()
+
+    sessions_list = [dict(row) for row in rows]
+    active_session = next((s for s in sessions_list if s["status"] == "running"), None)
+
+    return jsonify({
+        "active_session": active_session,
+        "today": {
+            "completed_sessions": today_row["completed_count"] if today_row else 0,
+            "total_minutes": today_row["total_minutes"] if today_row else 0,
+            "current_streak": user_row["current_streak"] if user_row else 0
+        },
+        "sessions": sessions_list
+    })
+
+
+@app.route("/api/sessions", methods=["POST"])
+def create_session():
+    """Memulai sesi Focus Timer baru."""
+    data = request.get_json(silent=True) or {}
+    user_id = get_request_user_id(data)
+    goal_id = data.get("goal_id")
+
+    try:
+        duration_minutes = int(data.get("duration_minutes", 25))
+    except (TypeError, ValueError):
+        return jsonify({"error": "Durasi sesi harus berupa angka (menit)."}), 400
+
+    if duration_minutes < 0 or duration_minutes > 360:
+        return jsonify({"error": "Durasi sesi harus antara 0 hingga 360 menit."}), 400
+
+    conn = get_db_connection()
+
+    if goal_id is not None and goal_id != "":
+        try:
+            goal_id = int(goal_id)
+        except (TypeError, ValueError):
+            conn.close()
+            return jsonify({"error": "ID target belajar tidak valid."}), 400
+
+        goal = conn.execute(
+            "SELECT id FROM goals WHERE id = ? AND user_id = ?",
+            (goal_id, user_id)
+        ).fetchone()
+        if not goal:
+            conn.close()
+            return jsonify({"error": "Target belajar tidak ditemukan."}), 404
+    else:
+        goal_id = None
+
+    # Tutup sesi 'running' sebelumnya agar hanya ada 1 sesi aktif per pengguna
+    conn.execute(
+        "UPDATE focus_sessions SET status = 'aborted' WHERE user_id = ? AND status = 'running'",
+        (user_id,)
+    )
+
+    end_dt = datetime.now(timezone.utc) + timedelta(minutes=duration_minutes)
+    end_time_iso = end_dt.isoformat()
+
+    cursor = conn.cursor()
+    cursor.execute("""
+        INSERT INTO focus_sessions (user_id, goal_id, duration_minutes, status, end_time)
+        VALUES (?, ?, ?, 'running', ?)
+    """, (user_id, goal_id, duration_minutes, end_time_iso))
+    conn.commit()
+    new_id = cursor.lastrowid
+    conn.close()
+
+    return jsonify({
+        "id": new_id,
+        "goal_id": goal_id,
+        "duration_minutes": duration_minutes,
+        "status": "running",
+        "end_time": end_time_iso
+    }), 201
+
+
+@app.route("/api/sessions/<int:session_id>", methods=["PATCH"])
+def update_session(session_id):
+    """Menyelesaikan ('completed') atau membatalkan ('aborted') sesi fokus."""
+    data = request.get_json(silent=True) or {}
+    user_id = get_request_user_id(data)
+    new_status = data.get("status")
+
+    if new_status not in ("completed", "aborted"):
+        return jsonify({"error": "Status sesi harus 'completed' atau 'aborted'."}), 400
+
+    duration_override = data.get("duration_minutes")
+    if duration_override is not None:
+        try:
+            duration_override = int(duration_override)
+            if duration_override < 0 or duration_override > 360:
+                raise ValueError
+        except (TypeError, ValueError):
+            return jsonify({"error": "Durasi sesi tidak valid."}), 400
+
+    conn = get_db_connection()
+    existing = conn.execute(
+        "SELECT id, duration_minutes FROM focus_sessions WHERE id = ? AND user_id = ?",
+        (session_id, user_id)
+    ).fetchone()
+
+    if not existing:
+        conn.close()
+        return jsonify({"error": "Sesi fokus tidak ditemukan."}), 404
+
+    final_duration = duration_override if duration_override is not None else existing["duration_minutes"]
+    now_iso = datetime.now(timezone.utc).isoformat()
+
+    conn.execute("""
+        UPDATE focus_sessions
+        SET status = ?, duration_minutes = ?, end_time = ?
+        WHERE id = ? AND user_id = ?
+    """, (new_status, final_duration, now_iso, session_id, user_id))
+
+    current_streak = None
+    if new_status == "completed":
+        current_streak = _update_user_streak(conn, user_id)
+
+    conn.commit()
+    conn.close()
+
+    return jsonify({
+        "id": session_id,
+        "status": new_status,
+        "duration_minutes": final_duration,
+        "current_streak": current_streak
+    })
 
 
 if __name__ == "__main__":
