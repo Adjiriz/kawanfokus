@@ -5,6 +5,8 @@ from email.message import EmailMessage
 import io
 import json
 import os
+import random
+import re
 import secrets
 import smtplib
 import socket
@@ -56,6 +58,19 @@ _load_local_env()
 
 ALLOWED_EMAIL_DOMAIN = "@ui.ac.id"
 OTP_EXPIRY_MINUTES = 10
+USERNAME_REGEX = re.compile(r"^[A-Za-z0-9._]{4,20}$")
+AI_OLLAMA_COOLDOWN_SECONDS = 15 * 60  # Maks 1x panggil Ollama tiap 15 menit per user
+
+
+def _validate_username(username):
+    """Validasi username standar: 4-20 karakter, huruf/angka/titik/underscore, tanpa spasi."""
+    if not username or len(username) < 4 or len(username) > 20:
+        return "Username harus terdiri dari 4–20 karakter."
+    if " " in username:
+        return "Username tidak boleh mengandung spasi."
+    if not USERNAME_REGEX.match(username) or username.startswith(".") or username.endswith(".") or ".." in username:
+        return "Username hanya boleh huruf, angka, titik (.), atau underscore (_)."
+    return None
 
 
 def _is_allowed_ui_email(email):
@@ -160,6 +175,10 @@ MAX_ROOMS_PER_USER = 5
 _RATE_LOCK = threading.Lock()
 _RATE_BUCKETS = defaultdict(deque)
 
+# Thread-safe in-memory active visitor tracker (0 query DB per request)
+_ACTIVE_LOCK = threading.Lock()
+_ACTIVE_VISITORS = {}
+
 PUBLIC_API_PATHS = {
     "/api/health",
     "/api/register",
@@ -207,9 +226,27 @@ def payload_too_large(_err):
 
 @app.before_request
 def enforce_api_session():
-    """Memastikan seluruh endpoint /api/* privat memakai signed session cookie (anti spoofing X-User-Id)."""
+    """Memastikan seluruh endpoint /api/* privat memakai signed session cookie dan mencatat pengunjung aktif di RAM."""
     if request.method == "OPTIONS":
         return None
+
+    # Catat aktivitas pengunjung di RAM (abaikan aset statis & endpoint internal)
+    if not request.path.startswith(("/static/", "/internal/")):
+        uid = session.get("user_id")
+        uname = session.get("username") or ("User#" + str(uid) if uid else "Guest")
+        ip = _get_client_ip()
+        key = f"user:{uid}" if uid else f"guest:{ip}"
+        now_ts = time.time()
+        with _ACTIVE_LOCK:
+            _ACTIVE_VISITORS[key] = {
+                "ip": ip,
+                "user_id": uid,
+                "username": uname,
+                "last_path": request.path,
+                "last_seen": datetime.now().strftime("%H:%M:%S"),
+                "last_seen_ts": now_ts,
+            }
+
     if request.path.startswith("/api/") and request.path not in PUBLIC_API_PATHS:
         if not session.get("user_id"):
             return jsonify({
@@ -318,8 +355,9 @@ def register():
     if not username or not email or not password:
         return jsonify({"error": "Username, email, dan kata sandi wajib diisi."}), 400
 
-    if len(username) < 3 or len(username) > 30:
-        return jsonify({"error": "Username harus terdiri dari 3–30 karakter."}), 400
+    username_err = _validate_username(username)
+    if username_err:
+        return jsonify({"error": username_err}), 400
 
     if not _is_allowed_ui_email(email):
         return jsonify({"error": "Pendaftaran hanya diperbolehkan menggunakan email @ui.ac.id."}), 400
@@ -431,6 +469,7 @@ def verify_otp():
 
     session.permanent = True
     session["user_id"] = user["id"]
+    session["username"] = user["username"]
 
     return jsonify({
         "message": "Verifikasi berhasil! Akunmu sudah aktif.",
@@ -532,6 +571,7 @@ def login():
 
     session.permanent = True
     session["user_id"] = user["id"]
+    session["username"] = user["username"]
 
     return jsonify({
         "message": "Login berhasil!",
@@ -605,9 +645,10 @@ def update_profile():
 
     if new_username is not None:
         cleaned = str(new_username).strip()
-        if len(cleaned) < 3 or len(cleaned) > 30:
+        username_err = _validate_username(cleaned)
+        if username_err:
             conn.close()
-            return jsonify({"error": "Username harus terdiri dari 3–30 karakter."}), 400
+            return jsonify({"error": username_err}), 400
         updated_username = cleaned
 
     if new_avatar is not None:
@@ -633,6 +674,7 @@ def update_profile():
         return jsonify({"error": "Username sudah digunakan pengguna lain."}), 409
 
     conn.close()
+    session["username"] = updated_username
     return jsonify({
         "message": "Profil berhasil diperbarui!",
         "user": {
@@ -1914,7 +1956,7 @@ def _clean_summary_punctuation(text):
 
 
 def _generate_fallback_summary(m):
-    """Ringkasan singkat, hangat, dan ringan berbasis parameter lokal."""
+    """Ringkasan singkat, hangat, dan variatif berbasis skenario (tanpa menyebut angka task tersisa)."""
     name = m["username"]
     week_mins = m["week_minutes"]
     today_mins = m["today_minutes"]
@@ -1923,32 +1965,53 @@ def _generate_fallback_summary(m):
     total_goals = m["total_goals"]
     pending_course = m["top_pending_course"]
 
+    # Skenario 1: Semua target sudah selesai
+    if total_goals > 0 and done_goals == total_goals:
+        options = [
+            f"Keren, {name}, semua target belajarmu sudah tuntas, boleh tarik napas dan istirahat sejenak dulu.",
+            f"Mantap, {name}, daftar targetmu sudah beres semua, nikmati waktu istirahatmu sebelum mulai target baru.",
+        ]
+        return _clean_summary_punctuation(random.choice(options))
+
+    # Skenario 2: Ada target aktif di suatu mata kuliah, belum fokus hari ini
+    if pending_course and today_mins == 0:
+        options = [
+            f"Semangat mengerjakan, {name}, kamu bisa mulai mencicil materi {pending_course} pelan-pelan hari ini.",
+            f"Yuk mulai langkah kecil hari ini, {name}, materi {pending_course} siap kamu cicil lewat satu sesi santai.",
+            f"Hai {name}, semangat ya, coba buka satu sesi fokus singkat untuk mencicil {pending_course} hari ini.",
+        ]
+        return _clean_summary_punctuation(random.choice(options))
+
+    # Skenario 3: Sudah fokus hari ini & masih ada target berjalan
+    if pending_course and today_mins > 0:
+        options = [
+            f"Ritme belajarmu hari ini sudah bagus, {name}, pertahankan sambil mencicil {pending_course} pelan-pelan.",
+            f"Mantap, {name}, kamu sudah mulai fokus hari ini, lanjutkan pelan-pelan di {pending_course} biar makin ringan.",
+        ]
+        return _clean_summary_punctuation(random.choice(options))
+
+    # Skenario 4: Belum ada sesi fokus minggu ini
     if week_mins == 0:
-        opening = f"Hai {name}, yuk mulai satu sesi fokus singkat hari ini untuk membangun ritme belajarmu."
-    elif week_mins < 15:
-        opening = f"Langkah awal yang bagus, {name}, kebiasaan kecil yang langsung dimulai jauh lebih berarti."
-    elif week_mins < 60:
-        opening = (
-            f"Momentum belajarmu minggu ini sudah mulai terbangun, {name}"
-            + (f", keren karena sudah {streak} hari berturut-turut." if streak >= 2 else ".")
-        )
-    else:
-        hrs = week_mins // 60
-        opening = (
-            f"Keren, {name}, minggu ini kamu sudah fokus sekitar {hrs} jam"
-            + (f" dengan streak {streak} hari." if streak >= 2 else ".")
-        )
+        options = [
+            f"Hai {name}, yuk mulai satu sesi fokus singkat hari ini untuk membuka ritme belajarmu.",
+            f"Semangat belajar, {name}, satu sesi santai hari ini sudah cukup jadi langkah awal yang bagus.",
+        ]
+        return _clean_summary_punctuation(random.choice(options))
 
-    if pending_course:
-        closing = f" Hari ini kamu bisa coba cicil satu target di {pending_course}."
-    elif total_goals > 0 and done_goals == total_goals:
-        closing = " Semua targetmu sudah selesai, boleh istirahat sejenak dulu."
-    elif today_mins == 0:
-        closing = " Coba satu sesi santai atau gabung Study Room biar makin semangat."
-    else:
-        closing = " Pertahankan ritme santai tapi konsisten seperti hari ini, ya."
+    # Skenario 5: Konsisten belajar (streak >= 2 atau fokus >= 60m)
+    if streak >= 2 or week_mins >= 60:
+        options = [
+            f"Keren, {name}, konsistensi belajarmu minggu ini makin terasa solid, pertahankan ritme santai tapi rutin seperti ini.",
+            f"Mantap, {name}, kebiasaan fokusmu minggu ini terus terjaga, lanjutkan perlahan tanpa perlu terburu-buru.",
+        ]
+        return _clean_summary_punctuation(random.choice(options))
 
-    return _clean_summary_punctuation(opening + closing)
+    # Skenario 6: Baru mulai membangun momentum
+    options = [
+        f"Langkah awal yang bagus, {name}, kebiasaan kecil yang langsung dimulai jauh lebih berarti.",
+        f"Semangat terus, {name}, jaga ritme belajarmu hari ini lewat sesi singkat yang nyaman.",
+    ]
+    return _clean_summary_punctuation(random.choice(options))
 
 
 def _generate_ai_summary(metrics):
@@ -1956,16 +2019,23 @@ def _generate_ai_summary(metrics):
     ollama_url = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434/api/generate").strip()
     ollama_model = os.environ.get("OLLAMA_MODEL", "qwen2.5:0.5b").strip()
 
+    has_pending = bool(metrics["top_pending_course"])
+    all_done = metrics["total_goals"] > 0 and metrics["done_goals"] == metrics["total_goals"]
+    goal_state = (
+        "semua target sudah selesai (boleh istirahat)"
+        if all_done
+        else (f"masih ada materi {metrics['top_pending_course']} untuk dicicil" if has_pending else "belum membuat target khusus")
+    )
+
     prompt = (
         "Kamu adalah teman belajar yang hangat dan santai dalam Bahasa Indonesia. "
-        "Tulis maksimal 2 kalimat sangat singkat (total 15-25 kata, tanpa bullet, tanpa tanda kurung, tanpa tanda pisah -- atau —, pakai koma saja) "
-        "untuk menyemangati mahasiswa ini:\n"
+        "Tulis maksimal 2 kalimat sangat singkat (15-25 kata, tanpa bullet, tanpa tanda kurung, tanpa -- atau —, pakai koma saja). "
+        "JANGAN sebutkan jumlah/angka sisa tugas. Kondisi mahasiswa:\n"
         f"- Nama: {metrics['username']}\n"
-        f"- Fokus hari ini: {metrics['today_minutes']} menit, minggu ini: {metrics['week_minutes']} menit\n"
-        f"- Streak: {metrics['streak']} hari\n"
-        f"- Target selesai: {metrics['done_goals']} dari {metrics['total_goals']}\n"
-        f"- Matkul perlu dicicil: {metrics['top_pending_course'] or 'tidak ada'}\n"
-        "Berikan apresiasi singkat dan 1 ajakan ringan."
+        f"- Sudah fokus hari ini: {'ya' if metrics['today_minutes'] > 0 else 'belum'}\n"
+        f"- Konsistensi streak: {metrics['streak']} hari\n"
+        f"- Kondisi target: {goal_state}\n"
+        "Berikan semangat yang natural dan ringan."
     )
 
     payload = json.dumps({
@@ -1996,6 +2066,45 @@ def _generate_ai_summary(metrics):
     return _generate_fallback_summary(metrics), "smart_fallback", "local-insight"
 
 
+_OLLAMA_COOLDOWN_LOCK = threading.Lock()
+_OLLAMA_LAST_CALL = {}
+
+
+def _trigger_ollama_background(user_id, metrics):
+    """Memanggil Ollama diam-diam di background thread jika cooldown 15 menit sudah lewat."""
+    now = time.monotonic()
+    with _OLLAMA_COOLDOWN_LOCK:
+        last_ts = _OLLAMA_LAST_CALL.get(user_id, 0)
+        if (now - last_ts) < AI_OLLAMA_COOLDOWN_SECONDS:
+            return
+        _OLLAMA_LAST_CALL[user_id] = now
+
+    def _worker():
+        summary_text, source, model_name = _generate_ai_summary(metrics)
+        if source == "ollama":
+            bg_conn = get_db_connection()
+            _save_cached_summary(bg_conn, user_id, summary_text, source, model_name)
+            bg_conn.close()
+
+    threading.Thread(target=_worker, daemon=True).start()
+
+
+def _get_or_build_summary(conn, user_id):
+    """Mengembalikan ringkasan instan (<5 ms) dari cache atau skenario dasar, sambil menyegarkan Ollama di background."""
+    cached = conn.execute(
+        "SELECT summary_text, source, model_name, updated_at FROM ai_summaries WHERE user_id = ?",
+        (user_id,)
+    ).fetchone()
+    if cached:
+        return cached["summary_text"], cached["source"], cached["model_name"], True
+
+    metrics = _collect_study_metrics(conn, user_id)
+    instant_text = _generate_fallback_summary(metrics)
+    _save_cached_summary(conn, user_id, instant_text, "smart_fallback", "local-insight")
+    _trigger_ollama_background(user_id, metrics)
+    return instant_text, "smart_fallback", "local-insight", False
+
+
 def _save_cached_summary(conn, user_id, summary_text, source, model_name):
     conn.execute("""
         INSERT INTO ai_summaries (user_id, summary_text, source, model_name, updated_at)
@@ -2011,34 +2120,17 @@ def _save_cached_summary(conn, user_id, summary_text, source, model_name):
 
 @app.route("/api/ai-summary", methods=["GET"])
 def get_ai_summary():
-    """Mengambil AI Study Summary dari cache (atau membuat baru jika belum ada)."""
+    """Mengambil AI Study Summary secara instan (cache / skenario dasar + Ollama background cooldown 15m)."""
     user_id = get_request_user_id()
     conn = get_db_connection()
-    cached = conn.execute(
-        "SELECT summary_text, source, model_name, updated_at FROM ai_summaries WHERE user_id = ?",
-        (user_id,)
-    ).fetchone()
-
-    if cached:
-        conn.close()
-        return jsonify({
-            "summary": cached["summary_text"],
-            "source": cached["source"],
-            "model": cached["model_name"],
-            "updated_at": cached["updated_at"],
-            "cached": True
-        })
-
-    metrics = _collect_study_metrics(conn, user_id)
-    summary_text, source, model_name = _generate_ai_summary(metrics)
-    _save_cached_summary(conn, user_id, summary_text, source, model_name)
+    summary_text, source, model_name, is_cached = _get_or_build_summary(conn, user_id)
     conn.close()
 
     return jsonify({
         "summary": summary_text,
         "source": source,
         "model": model_name,
-        "cached": False
+        "cached": is_cached
     })
 
 
@@ -2149,16 +2241,7 @@ def get_home_bundle():
         for r in friend_rows
     ]
 
-    cached = conn.execute(
-        "SELECT summary_text FROM ai_summaries WHERE user_id = ?",
-        (user_id,)
-    ).fetchone()
-    if cached:
-        ai_summary = cached["summary_text"]
-    else:
-        metrics = _collect_study_metrics(conn, user_id)
-        ai_summary, source, model_name = _generate_ai_summary(metrics)
-        _save_cached_summary(conn, user_id, ai_summary, source, model_name)
+    ai_summary, _src, _mdl, _cached = _get_or_build_summary(conn, user_id)
 
     conn.close()
     return jsonify({
@@ -2173,6 +2256,46 @@ def get_home_bundle():
         "week_consistency": week_consistency,
         "friends": friends,
         "ai_summary": ai_summary
+    })
+
+
+@app.route("/internal/active-users", methods=["GET"])
+def internal_active_users():
+    """Monitoring pengunjung aktif dalam 5 menit terakhir (hanya bisa diakses langsung dari 127.0.0.1)."""
+    if request.remote_addr not in ("127.0.0.1", "::1") or request.headers.get("X-Forwarded-For"):
+        return jsonify({"error": "Forbidden"}), 403
+
+    try:
+        window_minutes = max(1, min(60, int(request.args.get("minutes", 5))))
+    except (TypeError, ValueError):
+        window_minutes = 5
+
+    now_ts = time.time()
+    cutoff = now_ts - (window_minutes * 60)
+    prune_cutoff = now_ts - 1800  # Bersihkan entri > 30 menit agar RAM tetap kecil
+
+    active = []
+    with _ACTIVE_LOCK:
+        stale_keys = [k for k, v in _ACTIVE_VISITORS.items() if v["last_seen_ts"] < prune_cutoff]
+        for k in stale_keys:
+            del _ACTIVE_VISITORS[k]
+
+        for v in _ACTIVE_VISITORS.values():
+            if v["last_seen_ts"] >= cutoff:
+                active.append({
+                    "username": v["username"],
+                    "user_id": v["user_id"],
+                    "ip": v["ip"],
+                    "last_path": v["last_path"],
+                    "last_seen": v["last_seen"],
+                    "seconds_ago": int(now_ts - v["last_seen_ts"]),
+                })
+
+    active.sort(key=lambda x: x["seconds_ago"])
+    return jsonify({
+        "window_minutes": window_minutes,
+        "active_count": len(active),
+        "visitors": active,
     })
 
 
