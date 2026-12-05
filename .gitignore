@@ -15,6 +15,7 @@ __pycache__/
 
 # File kredensial / konfigurasi rahasia
 .env
+.secret_key
 
 # File konfigurasi editor & OS
 .vscode/

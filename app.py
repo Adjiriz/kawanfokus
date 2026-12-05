@@ -1,3 +1,4 @@
+from collections import defaultdict, deque
 import base64
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
@@ -8,8 +9,10 @@ import secrets
 import smtplib
 import socket
 import string
+import threading
+import time
 import urllib.request
-from flask import Flask, jsonify, render_template, request
+from flask import Flask, jsonify, render_template, request, session
 from flask_cors import CORS
 from werkzeug.security import check_password_hash, generate_password_hash
 import sqlite3
@@ -112,33 +115,114 @@ def _send_otp_email(to_email, username, otp_code):
     except Exception:
         return "error", "Gagal mengirim email OTP. Pastikan laptop terhubung ke internet dan konfigurasi .env benar."
 
+def _load_or_create_secret_key():
+    """Memuat SECRET_KEY dari .env atau membuat key lokal permanen (.secret_key) agar cookie session aman."""
+    env_key = os.environ.get("SECRET_KEY", "").strip()
+    if env_key:
+        return env_key
+    key_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".secret_key")
+    if os.path.isfile(key_path):
+        try:
+            with open(key_path, "r", encoding="utf-8") as f:
+                saved = f.read().strip()
+                if saved:
+                    return saved
+        except OSError:
+            pass
+    generated = secrets.token_hex(32)
+    try:
+        with open(key_path, "w", encoding="utf-8") as f:
+            f.write(generated)
+    except OSError:
+        pass
+    return generated
+
+
 app = Flask(__name__)
-CORS(app)
+app.config["SECRET_KEY"] = _load_or_create_secret_key()
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=14)
+app.config["MAX_CONTENT_LENGTH"] = 6 * 1024 * 1024  # Batas keras 6 MB per request
+app.config["TEMPLATES_AUTO_RELOAD"] = True
+app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 300
+CORS(app, supports_credentials=True)
 
 # Pastikan tabel database tersedia setiap kali aplikasi dijalankan
 init_db()
 
-# Fallback akun demo (id = 1) agar endpoint lama tetap berjalan tanpa parameter user_id
-DEMO_USER_ID = 1
+# Kuota anti-spam per akun
+MAX_COURSES_PER_USER = 20
+MAX_GOALS_PER_USER = 100
+MAX_ROOMS_PER_USER = 5
+
+# Thread-safe in-memory rate limiter (melindungi register, OTP, dan login)
+_RATE_LOCK = threading.Lock()
+_RATE_BUCKETS = defaultdict(deque)
+
+PUBLIC_API_PATHS = {
+    "/api/health",
+    "/api/register",
+    "/api/verify-otp",
+    "/api/resend-otp",
+    "/api/login",
+    "/api/logout",
+}
+
+
+def _get_client_ip():
+    """Mengambil IP klien asli (mendukung proxy seperti Tailscale Funnel)."""
+    forwarded = request.headers.get("X-Forwarded-For", "").split(",")[0].strip()
+    return forwarded or request.remote_addr or "unknown"
+
+
+def _check_rate_limit(bucket, key, limit, window_seconds):
+    """Mengembalikan (allowed: bool, retry_after_seconds: int)."""
+    now = time.monotonic()
+    full_key = f"{bucket}:{key}"
+    with _RATE_LOCK:
+        dq = _RATE_BUCKETS[full_key]
+        while dq and (now - dq[0]) > window_seconds:
+            dq.popleft()
+        if len(dq) >= limit:
+            retry_after = max(1, int(window_seconds - (now - dq[0])))
+            return False, retry_after
+        dq.append(now)
+        return True, 0
+
+
+def _cleanup_stale_unverified_users(conn):
+    """Menghapus akun belum terverifikasi yang OTP-nya sudah kedaluwarsa > 24 jam."""
+    cutoff = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
+    conn.execute(
+        "DELETE FROM users WHERE is_verified = 0 AND otp_expires_at IS NOT NULL AND otp_expires_at < ?",
+        (cutoff,)
+    )
+
+
+@app.errorhandler(413)
+def payload_too_large(_err):
+    return jsonify({"error": "Ukuran data/file terlalu besar (maksimal 6 MB)."}), 413
+
+
+@app.before_request
+def enforce_api_session():
+    """Memastikan seluruh endpoint /api/* privat memakai signed session cookie (anti spoofing X-User-Id)."""
+    if request.method == "OPTIONS":
+        return None
+    if request.path.startswith("/api/") and request.path not in PUBLIC_API_PATHS:
+        if not session.get("user_id"):
+            return jsonify({
+                "error": "Sesi login diperlukan. Silakan masuk kembali.",
+                "auth_required": True
+            }), 401
+    return None
 
 
 def get_request_user_id(data=None):
-    """Mengambil user_id dari query param, header X-User-Id, atau JSON body; fallback ke DEMO_USER_ID."""
-    user_id = request.args.get("user_id", type=int)
-    if user_id:
-        return user_id
-
-    header_uid = request.headers.get("X-User-Id")
-    if header_uid and header_uid.isdigit():
-        return int(header_uid)
-
-    if isinstance(data, dict) and data.get("user_id"):
-        try:
-            return int(data.get("user_id"))
-        except (TypeError, ValueError):
-            pass
-
-    return DEMO_USER_ID
+    """Mengambil user_id terverifikasi dari signed session cookie Flask."""
+    uid = session.get("user_id")
+    return int(uid) if uid else None
 
 
 # ==========================================
@@ -222,6 +306,10 @@ def health_check():
 @app.route("/api/register", methods=["POST"])
 def register():
     """Mendaftarkan pengguna baru khusus @ui.ac.id dan mengirim kode OTP 6 digit."""
+    allowed, retry = _check_rate_limit("register", _get_client_ip(), limit=5, window_seconds=900)
+    if not allowed:
+        return jsonify({"error": f"Terlalu banyak percobaan pendaftaran. Coba lagi dalam {retry} detik."}), 429
+
     data = request.get_json(silent=True) or {}
     username = (data.get("username") or data.get("fullname") or "").strip()
     email = (data.get("email") or "").strip().lower()
@@ -229,6 +317,9 @@ def register():
 
     if not username or not email or not password:
         return jsonify({"error": "Username, email, dan kata sandi wajib diisi."}), 400
+
+    if len(username) < 3 or len(username) > 30:
+        return jsonify({"error": "Username harus terdiri dari 3–30 karakter."}), 400
 
     if not _is_allowed_ui_email(email):
         return jsonify({"error": "Pendaftaran hanya diperbolehkan menggunakan email @ui.ac.id."}), 400
@@ -241,6 +332,7 @@ def register():
     otp_expires_at = (datetime.now(timezone.utc) + timedelta(minutes=OTP_EXPIRY_MINUTES)).isoformat()
 
     conn = get_db_connection()
+    _cleanup_stale_unverified_users(conn)
     cursor = conn.cursor()
 
     existing = conn.execute(
@@ -285,6 +377,10 @@ def verify_otp():
     data = request.get_json(silent=True) or {}
     email = (data.get("email") or "").strip().lower()
     otp = (data.get("otp") or "").strip()
+
+    allowed, retry = _check_rate_limit("verify_otp", f"{_get_client_ip()}:{email}", limit=8, window_seconds=600)
+    if not allowed:
+        return jsonify({"error": f"Terlalu banyak percobaan OTP. Coba lagi dalam {retry} detik."}), 429
 
     if not email or not otp:
         return jsonify({"error": "Email dan kode OTP wajib diisi."}), 400
@@ -333,6 +429,9 @@ def verify_otp():
     conn.commit()
     conn.close()
 
+    session.permanent = True
+    session["user_id"] = user["id"]
+
     return jsonify({
         "message": "Verifikasi berhasil! Akunmu sudah aktif.",
         "user": {
@@ -351,6 +450,10 @@ def resend_otp():
     """Mengirim ulang kode OTP 6 digit baru untuk akun yang belum terverifikasi."""
     data = request.get_json(silent=True) or {}
     email = (data.get("email") or "").strip().lower()
+
+    allowed, retry = _check_rate_limit("resend_otp", f"{_get_client_ip()}:{email}", limit=5, window_seconds=900)
+    if not allowed:
+        return jsonify({"error": f"Terlalu sering meminta OTP. Coba lagi dalam {retry} detik."}), 429
 
     if not email:
         return jsonify({"error": "Email wajib diisi."}), 400
@@ -388,6 +491,10 @@ def resend_otp():
 @app.route("/api/login", methods=["POST"])
 def login():
     """Memverifikasi kredensial pengguna dari tabel users."""
+    allowed, retry = _check_rate_limit("login", _get_client_ip(), limit=10, window_seconds=600)
+    if not allowed:
+        return jsonify({"error": f"Terlalu banyak percobaan login. Coba lagi dalam {retry} detik."}), 429
+
     data = request.get_json(silent=True) or {}
     email = (data.get("email") or "").strip().lower()
     password = data.get("password") or ""
@@ -423,6 +530,9 @@ def login():
             "email": user["email"]
         }), 403
 
+    session.permanent = True
+    session["user_id"] = user["id"]
+
     return jsonify({
         "message": "Login berhasil!",
         "user": {
@@ -434,6 +544,13 @@ def login():
             "friend_code": user["friend_code"] or ""
         }
     }), 200
+
+
+@app.route("/api/logout", methods=["POST"])
+def logout():
+    """Menghapus sesi login dari server."""
+    session.clear()
+    return jsonify({"message": "Logout berhasil."}), 200
 
 
 # ==========================================
@@ -619,6 +736,14 @@ def create_course():
         return jsonify({"error": "Nama mata kuliah tidak boleh kosong."}), 400
 
     conn = get_db_connection()
+    course_cnt = conn.execute(
+        "SELECT COUNT(*) AS cnt FROM courses WHERE user_id = ?",
+        (user_id,)
+    ).fetchone()["cnt"]
+    if course_cnt >= MAX_COURSES_PER_USER:
+        conn.close()
+        return jsonify({"error": f"Maksimal {MAX_COURSES_PER_USER} mata kuliah per akun."}), 400
+
     cursor = conn.cursor()
     cursor.execute(
         "INSERT INTO courses (user_id, name) VALUES (?, ?)",
@@ -704,6 +829,14 @@ def create_goal():
     if not course:
         conn.close()
         return jsonify({"error": "Mata kuliah tidak ditemukan."}), 404
+
+    goal_cnt = conn.execute(
+        "SELECT COUNT(*) AS cnt FROM goals WHERE user_id = ?",
+        (user_id,)
+    ).fetchone()["cnt"]
+    if goal_cnt >= MAX_GOALS_PER_USER:
+        conn.close()
+        return jsonify({"error": f"Maksimal {MAX_GOALS_PER_USER} target belajar per akun."}), 400
 
     cursor = conn.cursor()
     cursor.execute(
@@ -1330,6 +1463,14 @@ def create_room():
     access_code = _generate_access_code() if room_type == "private" else None
 
     conn = get_db_connection()
+    room_cnt = conn.execute(
+        "SELECT COUNT(*) AS cnt FROM study_rooms WHERE created_by = ?",
+        (user_id,)
+    ).fetchone()["cnt"]
+    if room_cnt >= MAX_ROOMS_PER_USER:
+        conn.close()
+        return jsonify({"error": f"Maksimal {MAX_ROOMS_PER_USER} study room buatan sendiri per akun."}), 400
+
     cursor = conn.cursor()
     cursor.execute("""
         INSERT INTO study_rooms (name, topic, room_type, access_code, max_members, created_by)
@@ -1919,6 +2060,122 @@ def refresh_ai_summary():
     })
 
 
+@app.route("/api/home-bundle", methods=["GET"])
+def get_home_bundle():
+    """Menggabungkan data halaman Home (profil, courses, goals, konsistensi, teman, AI summary) dalam 1 request."""
+    user_id = get_request_user_id()
+    conn = get_db_connection()
+
+    user_row = conn.execute(
+        "SELECT id, username, email, current_streak, avatar_url, friend_code FROM users WHERE id = ?",
+        (user_id,)
+    ).fetchone()
+    if not user_row:
+        conn.close()
+        return jsonify({"error": "Pengguna tidak ditemukan."}), 404
+
+    profile = {
+        "user_id": user_row["id"],
+        "username": user_row["username"],
+        "email": user_row["email"],
+        "current_streak": user_row["current_streak"] or 0,
+        "avatar_url": user_row["avatar_url"] or "",
+        "friend_code": user_row["friend_code"] or ""
+    }
+
+    courses = [dict(r) for r in conn.execute(
+        "SELECT id, name FROM courses WHERE user_id = ? ORDER BY id DESC",
+        (user_id,)
+    ).fetchall()]
+
+    goal_rows = conn.execute("""
+        SELECT g.id, g.title, g.status, g.course_id, c.name AS course_name
+        FROM goals g
+        JOIN courses c ON g.course_id = c.id
+        WHERE g.user_id = ?
+        ORDER BY g.id DESC
+    """, (user_id,)).fetchall()
+    goals_list = [dict(r) for r in goal_rows]
+    total_goals = len(goals_list)
+    completed_goals = sum(1 for g in goals_list if g["status"] == "done")
+    progress_percent = round((completed_goals / total_goals) * 100) if total_goals > 0 else 0
+
+    today = datetime.now().date()
+    monday = today - timedelta(days=today.weekday())
+    day_labels = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+    week_rows = conn.execute("""
+        SELECT date(started_at, 'localtime') AS study_day,
+               COUNT(*) AS sessions,
+               COALESCE(SUM(duration_minutes), 0) AS minutes
+        FROM focus_sessions
+        WHERE user_id = ? AND status = 'completed'
+          AND date(started_at, 'localtime') >= ?
+          AND date(started_at, 'localtime') <= ?
+        GROUP BY study_day
+    """, (user_id, monday.isoformat(), (monday + timedelta(days=6)).isoformat())).fetchall()
+    week_map = {r["study_day"]: {"sessions": r["sessions"], "minutes": r["minutes"]} for r in week_rows}
+    week_consistency = []
+    for i in range(7):
+        d = monday + timedelta(days=i)
+        d_str = d.isoformat()
+        info = week_map.get(d_str, {"sessions": 0, "minutes": 0})
+        week_consistency.append({
+            "day": day_labels[i],
+            "date": d_str,
+            "sessions": info["sessions"],
+            "minutes": info["minutes"],
+            "studied": info["sessions"] > 0
+        })
+
+    friend_rows = conn.execute("""
+        SELECT u.id, u.username, u.avatar_url,
+               EXISTS(SELECT 1 FROM room_members rm WHERE rm.user_id = u.id)
+               OR EXISTS(SELECT 1 FROM focus_sessions fs WHERE fs.user_id = u.id AND fs.status = 'running') AS is_online
+        FROM friendships f
+        JOIN users u ON (
+            (f.requester_id = ? AND u.id = f.addressee_id)
+            OR (f.addressee_id = ? AND u.id = f.requester_id)
+        )
+        WHERE f.status = 'accepted'
+        ORDER BY is_online DESC, u.username ASC
+    """, (user_id, user_id)).fetchall()
+    friends = [
+        {
+            "id": r["id"],
+            "username": r["username"],
+            "avatar_url": r["avatar_url"] or "",
+            "is_online": bool(r["is_online"])
+        }
+        for r in friend_rows
+    ]
+
+    cached = conn.execute(
+        "SELECT summary_text FROM ai_summaries WHERE user_id = ?",
+        (user_id,)
+    ).fetchone()
+    if cached:
+        ai_summary = cached["summary_text"]
+    else:
+        metrics = _collect_study_metrics(conn, user_id)
+        ai_summary, source, model_name = _generate_ai_summary(metrics)
+        _save_cached_summary(conn, user_id, ai_summary, source, model_name)
+
+    conn.close()
+    return jsonify({
+        "profile": profile,
+        "courses": courses,
+        "goals_summary": {
+            "total": total_goals,
+            "completed": completed_goals,
+            "progress_percent": progress_percent
+        },
+        "goals": goals_list,
+        "week_consistency": week_consistency,
+        "friends": friends,
+        "ai_summary": ai_summary
+    })
+
+
 def _get_local_ip():
     """Mendeteksi alamat IPv4 lokal (Wi-Fi/LAN) agar mudah dibuka dari HP di jaringan yang sama."""
     try:
@@ -1932,8 +2189,17 @@ def _get_local_ip():
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 5000))
     local_ip = _get_local_ip()
-    if os.environ.get("WERKZEUG_RUN_MAIN") != "true":
-        print(f"\n  KawanFokus berjalan di:")
+    debug_mode = os.environ.get("FLASK_DEBUG", "0").strip().lower() in ("1", "true", "yes")
+
+    if debug_mode:
+        if os.environ.get("WERKZEUG_RUN_MAIN") != "true":
+            print(f"\n  KawanFokus (Mode Development) berjalan di:")
+            print(f"  - Laptop : http://127.0.0.1:{port}")
+            print(f"  - HP/LAN : http://{local_ip}:{port}\n")
+        app.run(host="0.0.0.0", port=port, debug=True)
+    else:
+        from waitress import serve
+        print(f"\n  KawanFokus (Waitress Multi-Thread) berjalan di:")
         print(f"  - Laptop : http://127.0.0.1:{port}")
         print(f"  - HP/LAN : http://{local_ip}:{port}  (pastikan HP di Wi-Fi yang sama)\n")
-    app.run(host="0.0.0.0", port=port, debug=True)
+        serve(app, host="0.0.0.0", port=port, threads=8)

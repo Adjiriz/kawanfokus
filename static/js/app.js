@@ -33,6 +33,12 @@ const KFAuth = {
     localStorage.removeItem("avatar_url");
     localStorage.removeItem("friend_code");
     localStorage.removeItem("kf_active_timer");
+    if (window.KFCache) window.KFCache.clearAll();
+    try {
+      window.__kfOrigFetch
+        ? window.__kfOrigFetch("/api/logout", { method: "POST", credentials: "same-origin" })
+        : fetch("/api/logout", { method: "POST", credentials: "same-origin" });
+    } catch (_) {}
   },
 
   requireAuth() {
@@ -294,4 +300,122 @@ function showToast(message, type = "info") {
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) syncWatcher();
   });
+})();
+
+/**
+ * Client-Side API Cache (sessionStorage TTL 45 detik) & Global Session Guard
+ * Mengurangi beban server secara drastis saat pengguna berpindah-pindah tab.
+ */
+const KFCache = {
+  PREFIX: "kf_api_cache:",
+  DEFAULT_TTL_MS: 45_000,
+
+  _key(url) {
+    const uid = localStorage.getItem("user_id") || "anon";
+    return `${this.PREFIX}${uid}:${url}`;
+  },
+
+  get(url) {
+    try {
+      const raw = sessionStorage.getItem(this._key(url));
+      if (!raw) return null;
+      const entry = JSON.parse(raw);
+      if (!entry || Date.now() > entry.expiresAt) {
+        sessionStorage.removeItem(this._key(url));
+        return null;
+      }
+      return entry.data;
+    } catch (_) {
+      return null;
+    }
+  },
+
+  set(url, data, ttlMs = this.DEFAULT_TTL_MS) {
+    try {
+      sessionStorage.setItem(
+        this._key(url),
+        JSON.stringify({ data, expiresAt: Date.now() + ttlMs })
+      );
+    } catch (_) {
+      // Abaikan jika kuota sessionStorage penuh
+    }
+  },
+
+  clearAll() {
+    try {
+      const toRemove = [];
+      for (let i = 0; i < sessionStorage.length; i++) {
+        const k = sessionStorage.key(i);
+        if (k && k.startsWith(this.PREFIX)) toRemove.push(k);
+      }
+      toRemove.forEach((k) => sessionStorage.removeItem(k));
+    } catch (_) {}
+  },
+};
+window.KFCache = KFCache;
+
+(function installApiFetchInterceptor() {
+  if (window.__kfFetchInstalled || typeof window.fetch !== "function") return;
+  window.__kfFetchInstalled = true;
+  const origFetch = window.fetch.bind(window);
+  window.__kfOrigFetch = origFetch;
+
+  const CACHEABLE_PREFIXES = [
+    "/api/home-bundle",
+    "/api/profile",
+    "/api/courses",
+    "/api/goals",
+    "/api/progress",
+    "/api/challenges",
+    "/api/timer/settings",
+    "/api/ai-summary",
+  ];
+
+  function isCacheableGet(url, method) {
+    if (method !== "GET") return false;
+    if (url.includes("?q=")) return false;
+    return CACHEABLE_PREFIXES.some((p) => url === p || url.startsWith(p + "?"));
+  }
+
+  window.fetch = async function (input, init = {}) {
+    const url = typeof input === "string" ? input : (input && input.url) || "";
+    if (!url.startsWith("/api/")) {
+      return origFetch(input, init);
+    }
+
+    const method = ((init && init.method) || "GET").toUpperCase();
+    const opts = { credentials: "same-origin", ...init };
+
+    if (isCacheableGet(url, method)) {
+      const cached = KFCache.get(url);
+      if (cached !== null) {
+        return new Response(JSON.stringify(cached), {
+          status: 200,
+          headers: { "Content-Type": "application/json", "X-KF-Cache": "HIT" },
+        });
+      }
+    }
+
+    const res = await origFetch(input, opts);
+
+    // Jika sesi cookie berakhir / belum ada, arahkan ulang ke halaman login
+    if (res.status === 401 && url !== "/api/login" && window.location.pathname !== "/login") {
+      localStorage.removeItem("user_id");
+      KFCache.clearAll();
+      window.location.href = "/login";
+      return res;
+    }
+
+    if (method !== "GET" && res.ok) {
+      KFCache.clearAll();
+    } else if (isCacheableGet(url, method) && res.ok) {
+      try {
+        const cloned = res.clone();
+        const jsonData = await cloned.json();
+        KFCache.set(url, jsonData);
+      } catch (_) {}
+    }
+
+    return res;
+  };
 })();
