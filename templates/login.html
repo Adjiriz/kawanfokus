@@ -86,17 +86,6 @@
       class="underline underline-offset-2 font-medium ml-0.5 hover:text-navy-dark"
     >Sign Up</a>
   </p>
-
-  <!-- Demo Helper (subtle, at bottom) -->
-  <div class="mt-auto pt-10 text-center">
-    <button
-      type="button"
-      id="fill-demo-btn"
-      class="text-xs text-slate-400 hover:text-navy transition-colors"
-    >
-      Pakai akun demo (<span class="underline">demo@kawanfokus.id</span>)
-    </button>
-  </div>
 </main>
 {% endblock %}
 
@@ -106,13 +95,6 @@
     const form = document.getElementById("login-form");
     const errorBox = document.getElementById("login-error");
     const submitBtn = document.getElementById("login-submit");
-    const fillDemoBtn = document.getElementById("fill-demo-btn");
-
-    fillDemoBtn.addEventListener("click", () => {
-      document.getElementById("email").value = "demo@kawanfokus.id";
-      document.getElementById("password").value = "demo123";
-      errorBox.classList.add("hidden");
-    });
 
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
