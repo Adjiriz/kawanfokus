@@ -187,9 +187,10 @@
         id="input-new-username"
         type="text"
         required
-        minlength="3"
-        maxlength="30"
-        placeholder="Username baru (3–30 karakter)"
+        minlength="4"
+        maxlength="20"
+        pattern="[A-Za-z0-9._]{4,20}"
+        placeholder="Username baru (4–20 karakter, tanpa spasi)"
         class="w-full rounded-2xl border border-slate-200 px-4 py-2.5 text-xs text-navy focus:outline-none focus:border-navy"
       />
       <button
@@ -289,8 +290,16 @@
     document.getElementById("edit-username-form").addEventListener("submit", async (e) => {
       e.preventDefault();
       const username = newUsernameInput.value.trim();
-      if (username.length < 3 || username.length > 30) {
-        showToast("Username harus 3–30 karakter.", "error");
+      if (username.length < 4 || username.length > 20) {
+        showToast("Username harus terdiri dari 4–20 karakter.", "error");
+        return;
+      }
+      if (/\s/.test(username)) {
+        showToast("Username tidak boleh mengandung spasi.", "error");
+        return;
+      }
+      if (!/^[A-Za-z0-9._]{4,20}$/.test(username) || username.startsWith(".") || username.endsWith(".") || username.includes("..")) {
+        showToast("Username hanya boleh huruf, angka, titik (.), atau underscore (_).", "error");
         return;
       }
       try {

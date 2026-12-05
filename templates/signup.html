@@ -39,10 +39,11 @@
           name="username"
           type="text"
           required
-          minlength="3"
-          maxlength="30"
+          minlength="4"
+          maxlength="20"
+          pattern="[A-Za-z0-9._]{4,20}"
           autocomplete="username"
-          placeholder="contoh: adjie_ui"
+          placeholder="contoh: adjie_ui (4–20 karakter, tanpa spasi)"
           class="w-full rounded-full border border-slate-200 px-5 py-3.5 text-sm text-navy placeholder:text-slate-400 focus:outline-none focus:border-navy focus:ring-2 focus:ring-navy/10 transition"
         />
       </div>
@@ -242,8 +243,20 @@
         return;
       }
 
-      if (fullname.length < 3 || fullname.length > 30) {
-        signupError.textContent = "Username harus terdiri dari 3–30 karakter.";
+      if (fullname.length < 4 || fullname.length > 20) {
+        signupError.textContent = "Username harus terdiri dari 4–20 karakter.";
+        signupError.classList.remove("hidden");
+        return;
+      }
+
+      if (/\s/.test(fullname)) {
+        signupError.textContent = "Username tidak boleh mengandung spasi.";
+        signupError.classList.remove("hidden");
+        return;
+      }
+
+      if (!/^[A-Za-z0-9._]{4,20}$/.test(fullname) || fullname.startsWith(".") || fullname.endsWith(".") || fullname.includes("..")) {
+        signupError.textContent = "Username hanya boleh huruf, angka, titik (.), atau underscore (_).";
         signupError.classList.remove("hidden");
         return;
       }
