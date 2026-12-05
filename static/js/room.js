@@ -65,20 +65,27 @@
       .map((room, idx) => {
         const theme = CARD_THEMES[idx % CARD_THEMES.length];
         const isFull = room.member_count >= room.max_members && !room.is_member;
-        const memberBadges = (room.members || [])
-          .slice(0, 4)
-          .map(
-            (m) => `
-            <span
-              class="inline-flex items-center gap-1 rounded-full bg-white/80 px-2.5 py-0.5 text-[10px] font-medium text-navy"
-              title="${escapeHtml(m.current_activity)}"
-            >
-              <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-              ${escapeHtml(m.username)}
-            </span>
-          `
-          )
-          .join("");
+        const memberBadges = room.is_member
+          ? (room.members || [])
+              .slice(0, 4)
+              .map(
+                (m) => `
+                <span
+                  class="inline-flex items-center gap-1 rounded-full bg-white/80 px-2.5 py-0.5 text-[10px] font-medium text-navy"
+                  title="${escapeHtml(m.current_activity)}"
+                >
+                  <span class="w-1.5 h-1.5 rounded-full ${m.is_focusing_now ? "bg-coral animate-pulse" : "bg-slate-300"}"></span>
+                  ${escapeHtml(m.username)}
+                </span>
+              `
+              )
+              .join("")
+          : "";
+
+        const focusingText =
+          room.focusing_count > 0
+            ? `<span class="inline-flex items-center gap-1 text-[10px] font-semibold text-coral bg-white/85 px-2 py-0.5 rounded-full"><span class="w-1.5 h-1.5 rounded-full bg-coral animate-pulse"></span>${room.focusing_count} sedang fokus</span>`
+            : "";
 
         return `
           <article
@@ -92,6 +99,7 @@
                   <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white/75 text-navy uppercase">
                     ${room.room_type === "private" ? "Private" : "Public"}
                   </span>
+                  ${focusingText}
                 </div>
                 <p class="text-xs text-navy/80 mt-1">${escapeHtml(room.topic)}</p>
               </div>
@@ -117,11 +125,12 @@
             <div class="flex items-center justify-between gap-2 mt-3 pt-2.5 border-t border-navy/10">
               <div class="flex items-center flex-wrap gap-1.5">
                 ${
-                  memberBadges ||
-                  '<span class="text-[11px] text-navy/60">Belum ada anggota aktif. Jadilah yang pertama!</span>'
+                  room.is_member
+                    ? memberBadges || '<span class="text-[11px] text-navy/60">Belum ada anggota lain.</span>'
+                    : '<span class="text-[11px] text-navy/70">Join untuk melihat siapa yang sedang belajar</span>'
                 }
               </div>
-              <span class="shrink-0 text-[10px] font-semibold text-navy/70">Lihat fokus &rsaquo;</span>
+              <span class="shrink-0 text-[10px] font-semibold text-navy/70">${room.is_member ? "Lihat fokus ›" : "Pratinjau ›"}</span>
             </div>
           </article>
         `;
@@ -168,7 +177,7 @@
       detailRoomName.textContent = room.name;
       detailRoomType.textContent = room.room_type === "private" ? "Private" : "Public";
       detailRoomTopic.textContent = room.topic;
-      detailRoomTotal.textContent = formatMinutes(room.total_room_minutes_today);
+      detailRoomTotal.textContent = room.locked ? "—" : formatMinutes(room.total_room_minutes_today);
       detailMembersCount.textContent = `${room.member_count}/${room.max_members}`;
 
       if (room.access_code && room.is_member) {
@@ -178,46 +187,67 @@
         detailCodeWrap.classList.add("hidden");
       }
 
-      const members = room.members || [];
-      if (members.length === 0) {
-        detailMembersList.innerHTML =
-          '<p class="text-xs text-slate-400 text-center py-4">Belum ada anggota di room ini.</p>';
+      if (room.locked) {
+        detailMembersList.innerHTML = `
+          <div class="rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 p-5 text-center space-y-1.5">
+            <p class="text-xs font-bold text-navy">Daftar Belajar Anggota Terkunci</p>
+            <p class="text-[11px] text-slate-500">
+              Gabung ke room <strong>${escapeHtml(room.name)}</strong> dulu untuk melihat siapa yang sedang fokus dan total durasi belajar hari ini.
+            </p>
+            ${
+              room.focusing_count > 0
+                ? `<p class="text-[11px] font-semibold text-coral pt-1">${room.focusing_count} anggota sedang fokus sekarang</p>`
+                : ""
+            }
+          </div>
+        `;
       } else {
-        detailMembersList.innerHTML = members
-          .map((m) => {
-            const initial = (m.username || "U").charAt(0).toUpperCase();
-            const isMe = Number(m.id) === Number(user.user_id);
-            return `
-              <div class="flex items-center justify-between gap-3 rounded-2xl border border-slate-100 bg-slate-50/70 px-3.5 py-2.5">
-                <div class="flex items-center gap-2.5 min-w-0">
-                  <div class="relative shrink-0 w-9 h-9 rounded-full bg-cream border-2 ${
-                    m.is_focusing_now ? "border-coral" : "border-skyring"
-                  } flex items-center justify-center text-xs font-bold text-navy">
-                    ${escapeHtml(initial)}
-                    ${
-                      m.is_focusing_now
-                        ? '<span class="w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 border-white absolute -bottom-0.5 -right-0.5"></span>'
-                        : ""
-                    }
+        const members = room.members || [];
+        if (members.length === 0) {
+          detailMembersList.innerHTML =
+            '<p class="text-xs text-slate-400 text-center py-4">Belum ada anggota di room ini.</p>';
+        } else {
+          detailMembersList.innerHTML = members
+            .map((m) => {
+              const initial = (m.username || "U").charAt(0).toUpperCase();
+              const isMe = Number(m.id) === Number(user.user_id);
+              const avatarInner = m.avatar_url
+                ? `<img src="${escapeHtml(m.avatar_url)}" alt="${escapeHtml(m.username)}" class="w-full h-full rounded-full object-cover" />`
+                : `<span>${escapeHtml(initial)}</span>`;
+              return `
+                <div class="flex items-center justify-between gap-3 rounded-2xl border ${
+                  m.is_focusing_now ? "border-coral/40 bg-coral/5" : "border-slate-100 bg-slate-50/70"
+                } px-3.5 py-2.5">
+                  <div class="flex items-center gap-2.5 min-w-0">
+                    <div class="relative shrink-0 w-9 h-9 rounded-full bg-cream border-2 ${
+                      m.is_focusing_now ? "border-coral" : "border-skyring"
+                    } flex items-center justify-center text-xs font-bold text-navy overflow-hidden">
+                      ${avatarInner}
+                      ${
+                        m.is_focusing_now
+                          ? '<span class="w-2.5 h-2.5 rounded-full bg-coral animate-pulse border-2 border-white absolute -bottom-0.5 -right-0.5"></span>'
+                          : ""
+                      }
+                    </div>
+                    <div class="min-w-0">
+                      <p class="text-xs font-bold text-navy truncate">
+                        ${escapeHtml(m.username)}${isMe ? ' <span class="text-[10px] font-medium text-coral">(Kamu)</span>' : ""}
+                      </p>
+                      <p class="text-[11px] ${
+                        m.is_focusing_now ? "text-coral font-semibold" : "text-slate-400"
+                      } truncate">
+                        ${m.is_focusing_now ? "Sedang fokus sekarang" : `${m.today_sessions} sesi hari ini`}
+                      </p>
+                    </div>
                   </div>
-                  <div class="min-w-0">
-                    <p class="text-xs font-bold text-navy truncate">
-                      ${escapeHtml(m.username)}${isMe ? ' <span class="text-[10px] font-medium text-coral">(Kamu)</span>' : ""}
-                    </p>
-                    <p class="text-[11px] ${
-                      m.is_focusing_now ? "text-emerald-600 font-medium" : "text-slate-400"
-                    } truncate">
-                      ${m.is_focusing_now ? "Sedang fokus sekarang" : `${m.today_sessions} sesi selesai hari ini`}
-                    </p>
-                  </div>
+                  <span class="shrink-0 rounded-full bg-white border border-slate-200 px-2.5 py-1 text-xs font-bold text-navy tabular-nums">
+                    ${formatMinutes(m.today_minutes)}
+                  </span>
                 </div>
-                <span class="shrink-0 rounded-full bg-white border border-slate-200 px-2.5 py-1 text-xs font-bold text-navy tabular-nums">
-                  ${formatMinutes(m.today_minutes)}
-                </span>
-              </div>
-            `;
-          })
-          .join("");
+              `;
+            })
+            .join("");
+        }
       }
 
       if (room.is_member) {
