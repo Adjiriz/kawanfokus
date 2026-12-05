@@ -26,13 +26,34 @@
     <input
       id="social-search"
       type="search"
-      placeholder="Cari teman atau username..."
+      placeholder="Cari username atau kode unik (4 karakter)..."
       class="w-full rounded-full border border-slate-200 bg-slate-50/70 pl-10 pr-4 py-2.5 text-xs text-navy placeholder:text-slate-400 focus:border-skyring focus:bg-white focus:outline-none transition"
     />
   </div>
 
   <!-- Sub-tabs: Room | Challenge | Social -->
   {% include "components/community_tabs.html" %}
+
+  <!-- Kartu Kode Unik Pengguna (4 Karakter) -->
+  <section
+    aria-label="Kode Unik Pertemanan"
+    class="rounded-2xl bg-cream/75 border border-cream px-4 py-3 flex items-center justify-between gap-3"
+  >
+    <div class="min-w-0">
+      <p class="text-[10px] font-semibold text-slate-500 uppercase tracking-wide">Kode Unik Kamu</p>
+      <div class="flex items-center gap-2 mt-0.5">
+        <span id="my-friend-code" class="text-base font-bold tracking-widest text-navy">#----</span>
+        <span id="my-social-username" class="text-xs text-slate-500 truncate"></span>
+      </div>
+    </div>
+    <button
+      id="btn-copy-code"
+      type="button"
+      class="shrink-0 rounded-full bg-navy hover:bg-navy-dark text-white text-[11px] font-semibold px-3.5 py-1.5 transition active:scale-95"
+    >
+      Salin Kode
+    </button>
+  </section>
 
   <!-- Section 1: Online Friends (Figma Row 3 col 3) -->
   <section class="space-y-3">

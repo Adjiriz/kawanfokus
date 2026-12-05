@@ -8,6 +8,9 @@
   const RING_COLORS = ["border-skyring", "border-pinkring", "border-coral"];
 
   const searchInput = document.getElementById("social-search");
+  const myFriendCodeEl = document.getElementById("my-friend-code");
+  const mySocialUsernameEl = document.getElementById("my-social-username");
+  const btnCopyCode = document.getElementById("btn-copy-code");
   const onlineCount = document.getElementById("online-count");
   const onlineList = document.getElementById("online-list");
   const requestsSection = document.getElementById("requests-section");
@@ -16,6 +19,7 @@
   const offlineList = document.getElementById("offline-list");
   const discoverSection = document.getElementById("discover-section");
   const discoverList = document.getElementById("discover-list");
+  let currentMyCode = user.friend_code || "";
 
   function escapeHtml(text) {
     const div = document.createElement("div");
@@ -27,7 +31,31 @@
     return (name || "U").trim().charAt(0).toUpperCase();
   }
 
+  function renderAvatarInner(person) {
+    if (person && person.avatar_url) {
+      return `<img src="${escapeHtml(person.avatar_url)}" alt="${escapeHtml(person.username)}" class="w-full h-full rounded-full object-cover" />`;
+    }
+    return `<div class="w-full h-full rounded-full bg-cream flex items-center justify-center text-xs font-bold text-navy">${avatarInitial(person && person.username)}</div>`;
+  }
+
+  function renderCodeBadge(code) {
+    if (!code) return "";
+    return `<span class="ml-1.5 inline-block px-1.5 py-0.5 rounded-md bg-slate-100 text-[10px] font-bold tracking-wider text-slate-500">#${escapeHtml(code)}</span>`;
+  }
+
   function renderSocial(data) {
+    if (data.my_profile) {
+      currentMyCode = data.my_profile.friend_code || "";
+      myFriendCodeEl.textContent = currentMyCode ? `#${currentMyCode}` : "#----";
+      mySocialUsernameEl.textContent = `@${data.my_profile.username}`;
+      KFAuth.setUser({
+        ...user,
+        username: data.my_profile.username,
+        avatar_url: data.my_profile.avatar_url,
+        friend_code: currentMyCode,
+      });
+    }
+
     const online = data.online_friends || [];
     const requests = data.incoming_requests || [];
     const offline = data.offline_friends || [];
@@ -44,15 +72,13 @@
               <div class="flex items-center justify-between gap-3 rounded-2xl border border-slate-100 bg-white p-3 shadow-sm">
                 <div class="flex items-center gap-3 min-w-0">
                   <div class="relative shrink-0">
-                    <div class="w-11 h-11 rounded-full border-2 ${RING_COLORS[idx % RING_COLORS.length]} p-0.5">
-                      <div class="w-full h-full rounded-full bg-cream flex items-center justify-center text-xs font-bold text-navy">
-                        ${avatarInitial(f.username)}
-                      </div>
+                    <div class="w-11 h-11 rounded-full border-2 ${RING_COLORS[idx % RING_COLORS.length]} p-0.5 overflow-hidden">
+                      ${renderAvatarInner(f)}
                     </div>
                     <span class="w-3 h-3 rounded-full bg-emerald-500 border-2 border-white absolute -bottom-0.5 -right-0.5"></span>
                   </div>
                   <div class="min-w-0">
-                    <p class="text-xs font-bold text-navy truncate">${escapeHtml(f.username)}</p>
+                    <p class="text-xs font-bold text-navy truncate">${escapeHtml(f.username)}${renderCodeBadge(f.friend_code)}</p>
                     <p class="text-[11px] text-emerald-600 font-medium truncate">${escapeHtml(f.status_text)}</p>
                   </div>
                 </div>
@@ -75,13 +101,11 @@
         (req) => `
         <div class="flex items-center justify-between gap-3 rounded-2xl border border-cream bg-cream/55 p-3">
           <div class="flex items-center gap-3 min-w-0">
-            <div class="w-10 h-10 rounded-full border-2 border-coral p-0.5 shrink-0">
-              <div class="w-full h-full rounded-full bg-white flex items-center justify-center text-xs font-bold text-navy">
-                ${avatarInitial(req.username)}
-              </div>
+            <div class="w-10 h-10 rounded-full border-2 border-coral p-0.5 shrink-0 overflow-hidden">
+              ${renderAvatarInner(req)}
             </div>
             <div class="min-w-0">
-              <p class="text-xs font-bold text-navy truncate">${escapeHtml(req.username)}</p>
+              <p class="text-xs font-bold text-navy truncate">${escapeHtml(req.username)}${renderCodeBadge(req.friend_code)}</p>
               <p class="text-[11px] text-slate-500">Ingin berteman denganmu</p>
             </div>
           </div>
@@ -117,13 +141,11 @@
               (f) => `
               <div class="flex items-center justify-between gap-3 rounded-2xl border border-slate-100 bg-slate-50/70 p-3">
                 <div class="flex items-center gap-3 min-w-0">
-                  <div class="w-10 h-10 rounded-full border-2 border-slate-200 p-0.5 shrink-0 opacity-80">
-                    <div class="w-full h-full rounded-full bg-cream flex items-center justify-center text-xs font-bold text-navy">
-                      ${avatarInitial(f.username)}
-                    </div>
+                  <div class="w-10 h-10 rounded-full border-2 border-slate-200 p-0.5 shrink-0 opacity-80 overflow-hidden">
+                    ${renderAvatarInner(f)}
                   </div>
                   <div class="min-w-0">
-                    <p class="text-xs font-semibold text-navy truncate">${escapeHtml(f.username)}</p>
+                    <p class="text-xs font-semibold text-navy truncate">${escapeHtml(f.username)}${renderCodeBadge(f.friend_code)}</p>
                     <p class="text-[11px] text-slate-400">${escapeHtml(f.status_text)}</p>
                   </div>
                 </div>
@@ -140,13 +162,11 @@
         (u) => `
         <div class="flex items-center justify-between gap-3 rounded-2xl border border-slate-100 bg-white p-3">
           <div class="flex items-center gap-3 min-w-0">
-            <div class="w-10 h-10 rounded-full border-2 border-skyring/60 p-0.5 shrink-0">
-              <div class="w-full h-full rounded-full bg-cream flex items-center justify-center text-xs font-bold text-navy">
-                ${avatarInitial(u.username)}
-              </div>
+            <div class="w-10 h-10 rounded-full border-2 border-skyring/60 p-0.5 shrink-0 overflow-hidden">
+              ${renderAvatarInner(u)}
             </div>
             <div class="min-w-0">
-              <p class="text-xs font-semibold text-navy truncate">${escapeHtml(u.username)}</p>
+              <p class="text-xs font-semibold text-navy truncate">${escapeHtml(u.username)}${renderCodeBadge(u.friend_code)}</p>
               <p class="text-[11px] text-slate-400">Streak ${u.current_streak || 0} hari</p>
             </div>
           </div>
@@ -223,6 +243,16 @@
       showToast("Koneksi bermasalah.", "error");
     }
   }
+
+  btnCopyCode.addEventListener("click", async () => {
+    if (!currentMyCode) return;
+    try {
+      await navigator.clipboard.writeText(currentMyCode);
+      showToast(`Kode unik ${currentMyCode} disalin!`, "success");
+    } catch (_) {
+      showToast(`Kode unik kamu: ${currentMyCode}`, "info");
+    }
+  });
 
   let searchTimer;
   searchInput.addEventListener("input", () => {

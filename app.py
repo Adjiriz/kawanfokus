@@ -1,13 +1,116 @@
+import base64
 from datetime import datetime, timedelta, timezone
+from email.message import EmailMessage
+import io
+import json
 import os
 import secrets
+import smtplib
 import socket
 import string
+import urllib.request
 from flask import Flask, jsonify, render_template, request
 from flask_cors import CORS
 from werkzeug.security import check_password_hash, generate_password_hash
 import sqlite3
-from database import get_db_connection, init_db
+from database import generate_friend_code, get_db_connection, init_db
+
+try:
+    from PIL import Image, ImageOps
+    try:
+        import pillow_heif
+        pillow_heif.register_heif_opener()
+        HEIF_SUPPORTED = True
+    except ImportError:
+        HEIF_SUPPORTED = False
+except ImportError:
+    Image = None
+    ImageOps = None
+    HEIF_SUPPORTED = False
+
+
+def _load_local_env():
+    """Memuat variabel dari file .env lokal (jika ada) tanpa library tambahan."""
+    env_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
+    if not os.path.isfile(env_path):
+        return
+    try:
+        with open(env_path, "r", encoding="utf-8") as f:
+            for line in f:
+                stripped = line.strip()
+                if not stripped or stripped.startswith("#") or "=" not in stripped:
+                    continue
+                key, value = stripped.split("=", 1)
+                key = key.strip()
+                value = value.strip().strip('"').strip("'")
+                if key and key not in os.environ:
+                    os.environ[key] = value
+    except OSError:
+        pass
+
+
+_load_local_env()
+
+ALLOWED_EMAIL_DOMAIN = "@ui.ac.id"
+OTP_EXPIRY_MINUTES = 10
+
+
+def _is_allowed_ui_email(email):
+    """Memastikan email memiliki format valid dan berakhiran @ui.ac.id."""
+    if not email or "@" not in email or " " in email:
+        return False
+    local_part, _, domain = email.partition("@")
+    return bool(local_part) and domain.lower() == "ui.ac.id"
+
+
+def _generate_otp_code():
+    """Membuat kode OTP 6 digit acak secara kriptografis."""
+    return f"{secrets.randbelow(900000) + 100000}"
+
+
+def _send_otp_email(to_email, username, otp_code):
+    """Mengirim email OTP langsung dari laptop lokal via SMTP (Gmail)."""
+    smtp_email = os.environ.get("SMTP_EMAIL", "").strip()
+    smtp_password = os.environ.get("SMTP_APP_PASSWORD", "").strip().replace(" ", "")
+    smtp_host = os.environ.get("SMTP_HOST", "smtp.gmail.com").strip()
+    smtp_port = int(os.environ.get("SMTP_PORT", "587"))
+
+    if not smtp_email or not smtp_password:
+        return "error", "Email pengirim belum dikonfigurasi. Buat file .env berisi SMTP_EMAIL dan SMTP_APP_PASSWORD lalu restart server."
+
+    msg = EmailMessage()
+    msg["Subject"] = f"[{otp_code}] Kode Verifikasi KawanFokus"
+    msg["From"] = f"KawanFokus <{smtp_email}>"
+    msg["To"] = to_email
+    msg.set_content(
+        f"Halo {username},\n\n"
+        f"Kode OTP verifikasi akun KawanFokus kamu adalah: {otp_code}\n"
+        f"Kode ini berlaku selama {OTP_EXPIRY_MINUTES} menit.\n\n"
+        "Jika kamu tidak merasa mendaftar, abaikan email ini."
+    )
+    msg.add_alternative(f"""
+        <div style="font-family:Poppins,Arial,sans-serif;max-width:420px;margin:0 auto;padding:24px;border:1px solid #eee;border-radius:16px;color:#1F3859;">
+          <h2 style="margin:0 0 8px;">Verifikasi Akun KawanFokus</h2>
+          <p style="font-size:14px;color:#475569;">Halo <strong>{username}</strong>, gunakan kode OTP berikut untuk mengaktifkan akun UI kamu:</p>
+          <div style="margin:20px 0;padding:16px;background:#FFF3D6;border-radius:12px;text-align:center;font-size:32px;font-weight:700;letter-spacing:8px;color:#1F3859;">
+            {otp_code}
+          </div>
+          <p style="font-size:12px;color:#64748B;">Kode berlaku selama {OTP_EXPIRY_MINUTES} menit. Jangan bagikan kode ini kepada siapa pun.</p>
+        </div>
+    """, subtype="html")
+
+    try:
+        with smtplib.SMTP(smtp_host, smtp_port, timeout=15) as server:
+            server.ehlo()
+            server.starttls()
+            server.login(smtp_email, smtp_password)
+            server.send_message(msg)
+        print(f"[OTP] {to_email} -> {otp_code}")
+        return "smtp", None
+    except smtplib.SMTPAuthenticationError:
+        return "error", "Login SMTP gagal. Pastikan SMTP_EMAIL dan SMTP_APP_PASSWORD (App Password 16 digit) di .env sudah benar."
+    except Exception:
+        return "error", "Gagal mengirim email OTP. Pastikan laptop terhubung ke internet dan konfigurasi .env benar."
 
 app = Flask(__name__)
 CORS(app)
@@ -118,42 +221,168 @@ def health_check():
 
 @app.route("/api/register", methods=["POST"])
 def register():
-    """Mendaftarkan pengguna baru ke tabel users."""
+    """Mendaftarkan pengguna baru khusus @ui.ac.id dan mengirim kode OTP 6 digit."""
     data = request.get_json(silent=True) or {}
     username = (data.get("username") or data.get("fullname") or "").strip()
     email = (data.get("email") or "").strip().lower()
     password = data.get("password") or ""
 
     if not username or not email or not password:
-        return jsonify({"error": "Nama lengkap, email, dan kata sandi wajib diisi."}), 400
+        return jsonify({"error": "Username, email, dan kata sandi wajib diisi."}), 400
+
+    if not _is_allowed_ui_email(email):
+        return jsonify({"error": "Pendaftaran hanya diperbolehkan menggunakan email @ui.ac.id."}), 400
 
     if len(password) < 8:
         return jsonify({"error": "Kata sandi minimal 8 karakter."}), 400
 
     password_hash = generate_password_hash(password)
+    otp_code = _generate_otp_code()
+    otp_expires_at = (datetime.now(timezone.utc) + timedelta(minutes=OTP_EXPIRY_MINUTES)).isoformat()
 
     conn = get_db_connection()
     cursor = conn.cursor()
+
+    existing = conn.execute(
+        "SELECT id, is_verified FROM users WHERE LOWER(email) = ?",
+        (email,)
+    ).fetchone()
+
     try:
-        cursor.execute(
-            "INSERT INTO users (username, email, password_hash) VALUES (?, ?, ?)",
-            (username, email, password_hash)
-        )
-        conn.commit()
-        user_id = cursor.lastrowid
+        if existing and not existing["is_verified"]:
+            cursor.execute("""
+                UPDATE users
+                SET username = ?, password_hash = ?, otp_code = ?, otp_expires_at = ?
+                WHERE id = ?
+            """, (username, password_hash, otp_code, otp_expires_at, existing["id"]))
+            conn.commit()
+        else:
+            friend_code = generate_friend_code(conn)
+            cursor.execute("""
+                INSERT INTO users (username, email, password_hash, is_verified, otp_code, otp_expires_at, friend_code)
+                VALUES (?, ?, ?, 0, ?, ?, ?)
+            """, (username, email, password_hash, otp_code, otp_expires_at, friend_code))
+            conn.commit()
     except sqlite3.IntegrityError:
         conn.close()
         return jsonify({"error": "Email atau nama pengguna sudah terdaftar."}), 409
     conn.close()
 
+    delivery, send_err = _send_otp_email(email, username, otp_code)
+    if delivery == "error":
+        return jsonify({"error": send_err}), 500
+
     return jsonify({
-        "message": "Registrasi berhasil!",
-        "user": {
-            "user_id": user_id,
-            "username": username,
-            "email": email
-        }
+        "message": f"Kode OTP 6 digit telah dikirim ke {email}.",
+        "requires_verification": True,
+        "email": email
     }), 201
+
+
+@app.route("/api/verify-otp", methods=["POST"])
+def verify_otp():
+    """Memverifikasi kode OTP 6 digit untuk mengaktifkan akun pengguna."""
+    data = request.get_json(silent=True) or {}
+    email = (data.get("email") or "").strip().lower()
+    otp = (data.get("otp") or "").strip()
+
+    if not email or not otp:
+        return jsonify({"error": "Email dan kode OTP wajib diisi."}), 400
+
+    conn = get_db_connection()
+    user = conn.execute(
+        "SELECT id, username, email, is_verified, otp_code, otp_expires_at, current_streak, avatar_url, friend_code FROM users WHERE LOWER(email) = ?",
+        (email,)
+    ).fetchone()
+
+    if not user:
+        conn.close()
+        return jsonify({"error": "Akun tidak ditemukan."}), 404
+
+    if user["is_verified"]:
+        conn.close()
+        return jsonify({
+            "message": "Akun sudah terverifikasi.",
+            "user": {
+                "user_id": user["id"],
+                "username": user["username"],
+                "email": user["email"],
+                "current_streak": user["current_streak"] or 0,
+                "avatar_url": user["avatar_url"] or "",
+                "friend_code": user["friend_code"] or ""
+            }
+        }), 200
+
+    if not user["otp_code"] or user["otp_code"] != otp:
+        conn.close()
+        return jsonify({"error": "Kode OTP salah. Periksa kembali email kamu."}), 400
+
+    if user["otp_expires_at"]:
+        try:
+            expires_dt = datetime.fromisoformat(user["otp_expires_at"])
+            if datetime.now(timezone.utc) > expires_dt:
+                conn.close()
+                return jsonify({"error": "Kode OTP sudah kedaluwarsa. Silakan kirim ulang OTP."}), 400
+        except ValueError:
+            pass
+
+    conn.execute(
+        "UPDATE users SET is_verified = 1, otp_code = NULL, otp_expires_at = NULL WHERE id = ?",
+        (user["id"],)
+    )
+    conn.commit()
+    conn.close()
+
+    return jsonify({
+        "message": "Verifikasi berhasil! Akunmu sudah aktif.",
+        "user": {
+            "user_id": user["id"],
+            "username": user["username"],
+            "email": user["email"],
+            "current_streak": user["current_streak"] or 0,
+            "avatar_url": user["avatar_url"] or "",
+            "friend_code": user["friend_code"] or ""
+        }
+    }), 200
+
+
+@app.route("/api/resend-otp", methods=["POST"])
+def resend_otp():
+    """Mengirim ulang kode OTP 6 digit baru untuk akun yang belum terverifikasi."""
+    data = request.get_json(silent=True) or {}
+    email = (data.get("email") or "").strip().lower()
+
+    if not email:
+        return jsonify({"error": "Email wajib diisi."}), 400
+
+    conn = get_db_connection()
+    user = conn.execute(
+        "SELECT id, username, is_verified FROM users WHERE LOWER(email) = ?",
+        (email,)
+    ).fetchone()
+
+    if not user:
+        conn.close()
+        return jsonify({"error": "Email tidak ditemukan."}), 404
+
+    if user["is_verified"]:
+        conn.close()
+        return jsonify({"error": "Akun ini sudah terverifikasi. Silakan langsung login."}), 400
+
+    otp_code = _generate_otp_code()
+    otp_expires_at = (datetime.now(timezone.utc) + timedelta(minutes=OTP_EXPIRY_MINUTES)).isoformat()
+    conn.execute(
+        "UPDATE users SET otp_code = ?, otp_expires_at = ? WHERE id = ?",
+        (otp_code, otp_expires_at, user["id"])
+    )
+    conn.commit()
+    conn.close()
+
+    delivery, send_err = _send_otp_email(email, user["username"], otp_code)
+    if delivery == "error":
+        return jsonify({"error": send_err}), 500
+
+    return jsonify({"message": f"Kode OTP baru telah dikirim ke {email}."}), 200
 
 
 @app.route("/api/login", methods=["POST"])
@@ -168,7 +397,7 @@ def login():
 
     conn = get_db_connection()
     user = conn.execute(
-        "SELECT id, username, email, password_hash, current_streak FROM users WHERE LOWER(email) = ?",
+        "SELECT id, username, email, password_hash, current_streak, is_verified, avatar_url, friend_code FROM users WHERE LOWER(email) = ?",
         (email,)
     ).fetchone()
     conn.close()
@@ -187,15 +416,178 @@ def login():
     if not is_valid:
         return jsonify({"error": "Email atau kata sandi salah."}), 401
 
+    if not user["is_verified"]:
+        return jsonify({
+            "error": "Email belum diverifikasi. Silakan masukkan kode OTP terlebih dahulu.",
+            "requires_verification": True,
+            "email": user["email"]
+        }), 403
+
     return jsonify({
         "message": "Login berhasil!",
         "user": {
             "user_id": user["id"],
             "username": user["username"],
             "email": user["email"],
-            "current_streak": user["current_streak"]
+            "current_streak": user["current_streak"],
+            "avatar_url": user["avatar_url"] or "",
+            "friend_code": user["friend_code"] or ""
         }
     }), 200
+
+
+# ==========================================
+# ENDPOINT PROFIL PENGGUNA (USERNAME, AVATAR, KODE UNIK)
+# ==========================================
+
+@app.route("/api/profile", methods=["GET"])
+def get_profile():
+    """Mengambil profil pengguna yang sedang login."""
+    user_id = get_request_user_id()
+    conn = get_db_connection()
+    user = conn.execute(
+        "SELECT id, username, email, current_streak, avatar_url, friend_code FROM users WHERE id = ?",
+        (user_id,)
+    ).fetchone()
+    conn.close()
+
+    if not user:
+        return jsonify({"error": "Pengguna tidak ditemukan."}), 404
+
+    return jsonify({
+        "user_id": user["id"],
+        "username": user["username"],
+        "email": user["email"],
+        "current_streak": user["current_streak"] or 0,
+        "avatar_url": user["avatar_url"] or "",
+        "friend_code": user["friend_code"] or ""
+    })
+
+
+@app.route("/api/profile", methods=["PATCH"])
+def update_profile():
+    """Memperbarui username dan/atau foto profil (hasil kompresi) milik pengguna."""
+    data = request.get_json(silent=True) or {}
+    user_id = get_request_user_id(data)
+
+    new_username = data.get("username")
+    new_avatar = data.get("avatar_url")
+
+    conn = get_db_connection()
+    user = conn.execute(
+        "SELECT id, username, email, current_streak, avatar_url, friend_code FROM users WHERE id = ?",
+        (user_id,)
+    ).fetchone()
+
+    if not user:
+        conn.close()
+        return jsonify({"error": "Pengguna tidak ditemukan."}), 404
+
+    updated_username = user["username"]
+    updated_avatar = user["avatar_url"]
+
+    if new_username is not None:
+        cleaned = str(new_username).strip()
+        if len(cleaned) < 3 or len(cleaned) > 30:
+            conn.close()
+            return jsonify({"error": "Username harus terdiri dari 3–30 karakter."}), 400
+        updated_username = cleaned
+
+    if new_avatar is not None:
+        avatar_str = str(new_avatar).strip()
+        if avatar_str != "":
+            if not avatar_str.startswith("data:image/"):
+                conn.close()
+                return jsonify({"error": "Format gambar tidak valid."}), 400
+            # Batas hasil kompresi ~350 KB (base64)
+            if len(avatar_str) > 480_000:
+                conn.close()
+                return jsonify({"error": "Ukuran gambar setelah kompresi terlalu besar."}), 400
+        updated_avatar = avatar_str or None
+
+    try:
+        conn.execute(
+            "UPDATE users SET username = ?, avatar_url = ? WHERE id = ?",
+            (updated_username, updated_avatar, user_id)
+        )
+        conn.commit()
+    except sqlite3.IntegrityError:
+        conn.close()
+        return jsonify({"error": "Username sudah digunakan pengguna lain."}), 409
+
+    conn.close()
+    return jsonify({
+        "message": "Profil berhasil diperbarui!",
+        "user": {
+            "user_id": user["id"],
+            "username": updated_username,
+            "email": user["email"],
+            "current_streak": user["current_streak"] or 0,
+            "avatar_url": updated_avatar or "",
+            "friend_code": user["friend_code"] or ""
+        }
+    })
+
+
+@app.route("/api/profile/avatar", methods=["POST"])
+def upload_avatar_file():
+    """Mengunggah, mengonversi (termasuk HEIC/HEIF), crop persegi, dan kompres foto profil di server."""
+    if Image is None:
+        return jsonify({"error": "Library Pillow belum terinstal di server."}), 500
+
+    user_id = get_request_user_id()
+    file = request.files.get("avatar")
+    if not file or not file.filename:
+        return jsonify({"error": "File gambar wajib diunggah."}), 400
+
+    raw_bytes = file.read()
+    if len(raw_bytes) > 5 * 1024 * 1024:
+        return jsonify({"error": "Ukuran file maksimal 5 MB."}), 400
+
+    try:
+        img = Image.open(io.BytesIO(raw_bytes))
+        img = ImageOps.exif_transpose(img)
+        if img.mode not in ("RGB",):
+            img = img.convert("RGB")
+
+        w, h = img.size
+        side = min(w, h)
+        left = (w - side) // 2
+        top = (h - side) // 2
+        img = img.crop((left, top, left + side, top + side))
+        img = img.resize((256, 256), Image.Resampling.LANCZOS)
+
+        buf = io.BytesIO()
+        img.save(buf, format="JPEG", quality=82, optimize=True)
+        b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+        avatar_data_url = f"data:image/jpeg;base64,{b64}"
+    except Exception:
+        return jsonify({"error": "Gagal memproses gambar. Pastikan file gambar/HEIC tidak rusak."}), 400
+
+    conn = get_db_connection()
+    user = conn.execute(
+        "SELECT id, username, email, current_streak, friend_code FROM users WHERE id = ?",
+        (user_id,)
+    ).fetchone()
+    if not user:
+        conn.close()
+        return jsonify({"error": "Pengguna tidak ditemukan."}), 404
+
+    conn.execute("UPDATE users SET avatar_url = ? WHERE id = ?", (avatar_data_url, user_id))
+    conn.commit()
+    conn.close()
+
+    return jsonify({
+        "message": "Foto profil berhasil diperbarui!",
+        "user": {
+            "user_id": user["id"],
+            "username": user["username"],
+            "email": user["email"],
+            "current_streak": user["current_streak"] or 0,
+            "avatar_url": avatar_data_url,
+            "friend_code": user["friend_code"] or ""
+        }
+    })
 
 
 # ==========================================
@@ -319,6 +711,8 @@ def create_goal():
         (user_id, course_id, title)
     )
     conn.commit()
+    conn.execute("DELETE FROM ai_summaries WHERE user_id = ?", (user_id,))
+    conn.commit()
     new_id = cursor.lastrowid
     conn.close()
 
@@ -346,12 +740,14 @@ def update_goal_status(goal_id):
         "UPDATE goals SET status = ? WHERE id = ? AND user_id = ?",
         (new_status, goal_id, user_id)
     )
-    conn.commit()
     updated = cursor.rowcount
-    conn.close()
-
     if updated == 0:
+        conn.close()
         return jsonify({"error": "Target belajar tidak ditemukan."}), 404
+
+    conn.execute("DELETE FROM ai_summaries WHERE user_id = ?", (user_id,))
+    conn.commit()
+    conn.close()
 
     return jsonify({"id": goal_id, "status": new_status})
 
@@ -557,6 +953,7 @@ def update_session(session_id):
     current_streak = None
     if new_status == "completed":
         current_streak = _update_user_streak(conn, user_id)
+        conn.execute("DELETE FROM ai_summaries WHERE user_id = ?", (user_id,))
 
     conn.commit()
     conn.close()
@@ -1118,9 +1515,27 @@ def get_social():
 
     conn = get_db_connection()
 
+    # 0. Profil sendiri (untuk menampilkan kode unik 4 karakter di halaman Social)
+    me_row = conn.execute(
+        "SELECT id, username, avatar_url, friend_code FROM users WHERE id = ?",
+        (user_id,)
+    ).fetchone()
+    my_profile = {
+        "user_id": me_row["id"],
+        "username": me_row["username"],
+        "avatar_url": me_row["avatar_url"] or "",
+        "friend_code": me_row["friend_code"] or ""
+    } if me_row else None
+
+    def _matches_query(username_val, code_val):
+        if not query:
+            return True
+        clean_q = query.lstrip("#").lower()
+        return clean_q in (username_val or "").lower() or clean_q in (code_val or "").lower()
+
     # 1. Teman yang sudah accepted
     friend_rows = conn.execute("""
-        SELECT u.id, u.username, u.current_streak,
+        SELECT u.id, u.username, u.current_streak, u.avatar_url, u.friend_code,
                (SELECT r.name FROM room_members rm JOIN study_rooms r ON rm.room_id = r.id
                 WHERE rm.user_id = u.id ORDER BY rm.joined_at DESC LIMIT 1) AS active_room,
                (SELECT rm.current_activity FROM room_members rm
@@ -1139,7 +1554,7 @@ def get_social():
     offline_friends = []
     for row in friend_rows:
         item = dict(row)
-        if query and query not in item["username"].lower():
+        if not _matches_query(item["username"], item["friend_code"]):
             continue
         is_online = bool(item["active_room"] or item["in_focus"])
         if is_online:
@@ -1151,6 +1566,8 @@ def get_social():
             online_friends.append({
                 "id": item["id"],
                 "username": item["username"],
+                "avatar_url": item["avatar_url"] or "",
+                "friend_code": item["friend_code"] or "",
                 "current_streak": item["current_streak"] or 0,
                 "status_text": status_text
             })
@@ -1158,13 +1575,15 @@ def get_social():
             offline_friends.append({
                 "id": item["id"],
                 "username": item["username"],
+                "avatar_url": item["avatar_url"] or "",
+                "friend_code": item["friend_code"] or "",
                 "current_streak": item["current_streak"] or 0,
                 "status_text": f"Streak {item['current_streak'] or 0} hari"
             })
 
     # 2. Permintaan pertemanan masuk (pending)
     req_rows = conn.execute("""
-        SELECT f.id AS friendship_id, u.id AS user_id, u.username, u.current_streak
+        SELECT f.id AS friendship_id, u.id AS user_id, u.username, u.current_streak, u.avatar_url, u.friend_code
         FROM friendships f
         JOIN users u ON u.id = f.requester_id
         WHERE f.addressee_id = ? AND f.status = 'pending'
@@ -1172,12 +1591,12 @@ def get_social():
     """, (user_id,)).fetchall()
     incoming_requests = [
         dict(r) for r in req_rows
-        if not query or query in r["username"].lower()
+        if _matches_query(r["username"], r["friend_code"])
     ]
 
     # 3. Pengguna lain yang belum berteman (Discover)
     discover_rows = conn.execute("""
-        SELECT u.id, u.username, u.current_streak
+        SELECT u.id, u.username, u.current_streak, u.avatar_url, u.friend_code
         FROM users u
         WHERE u.id != ?
           AND NOT EXISTS (
@@ -1187,15 +1606,16 @@ def get_social():
                 AND f.status IN ('accepted', 'pending')
           )
         ORDER BY u.username ASC
-        LIMIT 10
+        LIMIT 20
     """, (user_id, user_id, user_id)).fetchall()
     discover = [
         dict(r) for r in discover_rows
-        if not query or query in r["username"].lower()
+        if _matches_query(r["username"], r["friend_code"])
     ]
 
     conn.close()
     return jsonify({
+        "my_profile": my_profile,
         "online_friends": online_friends,
         "offline_friends": offline_friends,
         "incoming_requests": incoming_requests,
@@ -1281,6 +1701,222 @@ def respond_friend_request(friendship_id):
         return jsonify({"error": "Permintaan pertemanan tidak ditemukan."}), 404
 
     return jsonify({"id": friendship_id, "status": new_status})
+
+
+# ==========================================
+# ENDPOINT AI STUDY SUMMARY (OLLAMA LOKAL + FALLBACK)
+# ==========================================
+
+def _collect_study_metrics(conn, user_id):
+    """Mengumpulkan parameter belajar sederhana milik pengguna untuk ringkasan AI."""
+    today = datetime.now().date()
+    monday = today - timedelta(days=today.weekday())
+
+    user_row = conn.execute(
+        "SELECT username, current_streak FROM users WHERE id = ?",
+        (user_id,)
+    ).fetchone()
+    username = user_row["username"] if user_row else "User"
+    streak = (user_row["current_streak"] or 0) if user_row else 0
+
+    week_row = conn.execute("""
+        SELECT COUNT(*) AS sessions,
+               COALESCE(SUM(duration_minutes), 0) AS minutes
+        FROM focus_sessions
+        WHERE user_id = ? AND status = 'completed'
+          AND date(started_at, 'localtime') >= ?
+    """, (user_id, monday.isoformat())).fetchone()
+
+    today_row = conn.execute("""
+        SELECT COALESCE(SUM(duration_minutes), 0) AS minutes
+        FROM focus_sessions
+        WHERE user_id = ? AND status = 'completed'
+          AND date(started_at, 'localtime') = ?
+    """, (user_id, today.isoformat())).fetchone()
+
+    goals_row = conn.execute("""
+        SELECT COUNT(*) AS total,
+               SUM(CASE WHEN status = 'done' THEN 1 ELSE 0 END) AS done
+        FROM goals
+        WHERE user_id = ?
+    """, (user_id,)).fetchone()
+
+    pending_course = conn.execute("""
+        SELECT c.name, COUNT(g.id) AS pending_cnt
+        FROM goals g
+        JOIN courses c ON g.course_id = c.id
+        WHERE g.user_id = ? AND g.status != 'done'
+        GROUP BY c.id
+        ORDER BY pending_cnt DESC
+        LIMIT 1
+    """, (user_id,)).fetchone()
+
+    return {
+        "username": username,
+        "streak": streak,
+        "today_minutes": today_row["minutes"] if today_row else 0,
+        "week_minutes": week_row["minutes"] if week_row else 0,
+        "week_sessions": week_row["sessions"] if week_row else 0,
+        "total_goals": goals_row["total"] if goals_row and goals_row["total"] else 0,
+        "done_goals": goals_row["done"] if goals_row and goals_row["done"] else 0,
+        "top_pending_course": pending_course["name"] if pending_course else None,
+        "top_pending_count": pending_course["pending_cnt"] if pending_course else 0,
+    }
+
+
+def _clean_summary_punctuation(text):
+    """Mengganti tanda pisah panjang (— / – / --) menjadi koma agar lebih natural dan ringan."""
+    cleaned = text.replace(" — ", ", ").replace("—", ", ").replace(" – ", ", ").replace("–", ", ").replace(" -- ", ", ").replace("--", ", ")
+    while ", ," in cleaned or ",," in cleaned:
+        cleaned = cleaned.replace(", ,", ",").replace(",,", ",")
+    return " ".join(cleaned.split()).strip()
+
+
+def _generate_fallback_summary(m):
+    """Ringkasan singkat, hangat, dan ringan berbasis parameter lokal."""
+    name = m["username"]
+    week_mins = m["week_minutes"]
+    today_mins = m["today_minutes"]
+    streak = m["streak"]
+    done_goals = m["done_goals"]
+    total_goals = m["total_goals"]
+    pending_course = m["top_pending_course"]
+
+    if week_mins == 0:
+        opening = f"Hai {name}, yuk mulai satu sesi fokus singkat hari ini untuk membangun ritme belajarmu."
+    elif week_mins < 15:
+        opening = f"Langkah awal yang bagus, {name}, kebiasaan kecil yang langsung dimulai jauh lebih berarti."
+    elif week_mins < 60:
+        opening = (
+            f"Momentum belajarmu minggu ini sudah mulai terbangun, {name}"
+            + (f", keren karena sudah {streak} hari berturut-turut." if streak >= 2 else ".")
+        )
+    else:
+        hrs = week_mins // 60
+        opening = (
+            f"Keren, {name}, minggu ini kamu sudah fokus sekitar {hrs} jam"
+            + (f" dengan streak {streak} hari." if streak >= 2 else ".")
+        )
+
+    if pending_course:
+        closing = f" Hari ini kamu bisa coba cicil satu target di {pending_course}."
+    elif total_goals > 0 and done_goals == total_goals:
+        closing = " Semua targetmu sudah selesai, boleh istirahat sejenak dulu."
+    elif today_mins == 0:
+        closing = " Coba satu sesi santai atau gabung Study Room biar makin semangat."
+    else:
+        closing = " Pertahankan ritme santai tapi konsisten seperti hari ini, ya."
+
+    return _clean_summary_punctuation(opening + closing)
+
+
+def _generate_ai_summary(metrics):
+    """Menghasilkan ringkasan AI singkat via Ollama lokal (default qwen2.5:0.5b) dengan fallback otomatis."""
+    ollama_url = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434/api/generate").strip()
+    ollama_model = os.environ.get("OLLAMA_MODEL", "qwen2.5:0.5b").strip()
+
+    prompt = (
+        "Kamu adalah teman belajar yang hangat dan santai dalam Bahasa Indonesia. "
+        "Tulis maksimal 2 kalimat sangat singkat (total 15-25 kata, tanpa bullet, tanpa tanda kurung, tanpa tanda pisah -- atau —, pakai koma saja) "
+        "untuk menyemangati mahasiswa ini:\n"
+        f"- Nama: {metrics['username']}\n"
+        f"- Fokus hari ini: {metrics['today_minutes']} menit, minggu ini: {metrics['week_minutes']} menit\n"
+        f"- Streak: {metrics['streak']} hari\n"
+        f"- Target selesai: {metrics['done_goals']} dari {metrics['total_goals']}\n"
+        f"- Matkul perlu dicicil: {metrics['top_pending_course'] or 'tidak ada'}\n"
+        "Berikan apresiasi singkat dan 1 ajakan ringan."
+    )
+
+    payload = json.dumps({
+        "model": ollama_model,
+        "prompt": prompt,
+        "stream": False,
+        "options": {
+            "num_predict": 65,
+            "temperature": 0.55
+        }
+    }).encode("utf-8")
+
+    try:
+        req = urllib.request.Request(
+            ollama_url,
+            data=payload,
+            headers={"Content-Type": "application/json"},
+            method="POST"
+        )
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            body = json.loads(resp.read().decode("utf-8"))
+            text = _clean_summary_punctuation(body.get("response") or "")
+            if text:
+                return text, "ollama", ollama_model
+    except Exception:
+        pass
+
+    return _generate_fallback_summary(metrics), "smart_fallback", "local-insight"
+
+
+def _save_cached_summary(conn, user_id, summary_text, source, model_name):
+    conn.execute("""
+        INSERT INTO ai_summaries (user_id, summary_text, source, model_name, updated_at)
+        VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+        ON CONFLICT(user_id) DO UPDATE SET
+            summary_text = excluded.summary_text,
+            source = excluded.source,
+            model_name = excluded.model_name,
+            updated_at = CURRENT_TIMESTAMP
+    """, (user_id, summary_text, source, model_name))
+    conn.commit()
+
+
+@app.route("/api/ai-summary", methods=["GET"])
+def get_ai_summary():
+    """Mengambil AI Study Summary dari cache (atau membuat baru jika belum ada)."""
+    user_id = get_request_user_id()
+    conn = get_db_connection()
+    cached = conn.execute(
+        "SELECT summary_text, source, model_name, updated_at FROM ai_summaries WHERE user_id = ?",
+        (user_id,)
+    ).fetchone()
+
+    if cached:
+        conn.close()
+        return jsonify({
+            "summary": cached["summary_text"],
+            "source": cached["source"],
+            "model": cached["model_name"],
+            "updated_at": cached["updated_at"],
+            "cached": True
+        })
+
+    metrics = _collect_study_metrics(conn, user_id)
+    summary_text, source, model_name = _generate_ai_summary(metrics)
+    _save_cached_summary(conn, user_id, summary_text, source, model_name)
+    conn.close()
+
+    return jsonify({
+        "summary": summary_text,
+        "source": source,
+        "model": model_name,
+        "cached": False
+    })
+
+
+@app.route("/api/ai-summary/refresh", methods=["POST"])
+def refresh_ai_summary():
+    """Membuat ulang AI Study Summary dari data terbaru pengguna."""
+    user_id = get_request_user_id()
+    conn = get_db_connection()
+    metrics = _collect_study_metrics(conn, user_id)
+    summary_text, source, model_name = _generate_ai_summary(metrics)
+    _save_cached_summary(conn, user_id, summary_text, source, model_name)
+    conn.close()
+
+    return jsonify({
+        "summary": summary_text,
+        "source": source,
+        "model": model_name,
+        "cached": False
+    })
 
 
 def _get_local_ip():

@@ -6,24 +6,32 @@ const KFAuth = {
     const userId = localStorage.getItem("user_id");
     const username = localStorage.getItem("username");
     const email = localStorage.getItem("email");
+    const avatar_url = localStorage.getItem("avatar_url") || "";
+    const friend_code = localStorage.getItem("friend_code") || "";
     if (!userId) return null;
     return {
       user_id: Number(userId),
       username: username || "User",
       email: email || "",
+      avatar_url,
+      friend_code,
     };
   },
 
-  setUser({ user_id, username, email }) {
+  setUser({ user_id, username, email, avatar_url, friend_code }) {
     localStorage.setItem("user_id", String(user_id));
     localStorage.setItem("username", username || "User");
-    if (email) localStorage.setItem("email", email);
+    if (email !== undefined) localStorage.setItem("email", email || "");
+    if (avatar_url !== undefined) localStorage.setItem("avatar_url", avatar_url || "");
+    if (friend_code !== undefined) localStorage.setItem("friend_code", friend_code || "");
   },
 
   clearUser() {
     localStorage.removeItem("user_id");
     localStorage.removeItem("username");
     localStorage.removeItem("email");
+    localStorage.removeItem("avatar_url");
+    localStorage.removeItem("friend_code");
     localStorage.removeItem("kf_active_timer");
   },
 
@@ -140,6 +148,46 @@ function getFormattedToday() {
     weekday: "long",
     month: "long",
     day: "numeric",
+  });
+}
+
+/**
+ * Validasi ukuran maks 5 MB lalu auto-crop persegi & kompres ke 256x256 JPEG (~20-40 KB)
+ */
+function compressAvatarFile(file, maxSize = 256, quality = 0.82) {
+  return new Promise((resolve, reject) => {
+    if (!file || !file.type.startsWith("image/")) {
+      reject(new Error("Pilih file gambar (JPG, PNG, atau WebP)."));
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      reject(new Error("Ukuran file maksimal 5 MB."));
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Gagal membaca file gambar."));
+    reader.onload = (ev) => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("File gambar tidak valid."));
+      img.onload = () => {
+        const canvas = document.createElement("canvas");
+        canvas.width = maxSize;
+        canvas.height = maxSize;
+        const ctx = canvas.getContext("2d");
+
+        // Center crop ke rasio 1:1
+        const side = Math.min(img.width, img.height);
+        const sx = (img.width - side) / 2;
+        const sy = (img.height - side) / 2;
+        ctx.drawImage(img, sx, sy, side, side, 0, 0, maxSize, maxSize);
+
+        const compressedDataUrl = canvas.toDataURL("image/jpeg", quality);
+        resolve(compressedDataUrl);
+      };
+      img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
   });
 }
 

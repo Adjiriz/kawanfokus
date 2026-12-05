@@ -253,7 +253,8 @@
         document.title = `${formatted} — KawanFokus`;
       }
       btnStart.textContent = isBreak ? "Start Break" : "Start Session";
-      stopLabel.textContent = "Stop";
+      const elapsedFocusSec = Math.max(0, state.totalSeconds - state.remainingSeconds);
+      stopLabel.textContent = !isBreak && elapsedFocusSec >= 60 ? "Selesai" : "Stop";
     }
 
     btnStart.classList.toggle("hidden", state.isRunning);
@@ -533,13 +534,34 @@
   }
 
   async function stopSession() {
-    if (state.mode === "stopwatch" && state.elapsedSeconds >= 60) {
-      const elapsedMins = Math.max(1, Math.round(state.elapsedSeconds / 60));
+    const isBreak = state.mode === "pomodoro" && state.pomoPhase !== "focus";
+
+    if (state.mode === "stopwatch") {
+      if (state.elapsedSeconds >= 60) {
+        const elapsedMins = Math.max(1, Math.round(state.elapsedSeconds / 60));
+        await finishSession("completed", elapsedMins);
+        showToast(`Sesi stopwatch ${elapsedMins} menit tersimpan!`, "success");
+      } else {
+        await finishSession("aborted");
+        showToast("Sesi dihentikan (kurang dari 1 menit).", "info");
+      }
+      return;
+    }
+
+    if (isBreak) {
+      await finishSession("aborted");
+      showToast("Istirahat dihentikan.", "info");
+      return;
+    }
+
+    const elapsedSeconds = Math.max(0, state.totalSeconds - state.remainingSeconds);
+    if (elapsedSeconds >= 60) {
+      const elapsedMins = Math.max(1, Math.round(elapsedSeconds / 60));
       await finishSession("completed", elapsedMins);
-      showToast(`Sesi stopwatch ${elapsedMins} menit tersimpan!`, "success");
+      showToast(`Sesi fokus ${elapsedMins} menit tetap tercatat!`, "success");
     } else {
       await finishSession("aborted");
-      showToast("Sesi dihentikan.", "info");
+      showToast("Sesi dihentikan (kurang dari 1 menit).", "info");
     }
   }
 
