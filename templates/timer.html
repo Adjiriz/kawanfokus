@@ -390,10 +390,71 @@
     </div>
   </div>
 
+  <!-- Collapsible Study Room Focus Drawer (1 Room + Switcher) -->
+  <section
+    aria-label="Fokus Study Room Hari Ini"
+    class="mt-6 rounded-2xl border border-slate-100 bg-white shadow-sm overflow-hidden"
+  >
+    <button
+      id="btn-toggle-room-panel"
+      type="button"
+      aria-expanded="false"
+      class="w-full px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-slate-50/70 transition"
+    >
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="w-2 h-2 rounded-full bg-skyring shrink-0"></span>
+        <span class="text-xs font-semibold text-navy truncate">Study Time Room Hari Ini</span>
+        <span
+          id="room-panel-badge"
+          class="hidden shrink-0 px-2 py-0.5 rounded-full bg-cream text-[10px] font-bold text-navy"
+        ></span>
+      </div>
+      <!-- Segitiga Ekspansi -->
+      <svg
+        id="room-panel-chevron"
+        class="w-4 h-4 text-navy/70 shrink-0 transition-transform duration-200"
+        viewBox="0 0 20 20"
+        fill="currentColor"
+        aria-hidden="true"
+      >
+        <path d="M5.5 7.5L10 12.5L14.5 7.5H5.5Z" />
+      </svg>
+    </button>
+
+    <div id="room-panel-body" class="hidden border-t border-slate-100 px-4 py-3.5 space-y-3 bg-slate-50/40">
+      <!-- Switcher Pilih 1 Room -->
+      <div class="flex items-center justify-between gap-2">
+        <label for="timer-room-select" class="text-[11px] font-medium text-slate-500 shrink-0">
+          Pilih Room:
+        </label>
+        <div class="relative flex-1 max-w-[200px]">
+          <select
+            id="timer-room-select"
+            class="w-full appearance-none rounded-full border border-slate-200 bg-white pl-3.5 pr-8 py-1.5 text-[11px] font-semibold text-navy focus:border-skyring focus:outline-none transition"
+          >
+            <option value="">Memuat room...</option>
+          </select>
+          <svg
+            class="w-3.5 h-3.5 text-slate-400 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2"
+            viewBox="0 0 20 20"
+            fill="currentColor"
+          >
+            <path d="M5.5 7.5L10 12.5L14.5 7.5H5.5Z" />
+          </svg>
+        </div>
+      </div>
+
+      <!-- List Study Time Anggota Hari Ini -->
+      <div id="timer-room-members" class="space-y-2 max-h-52 overflow-y-auto pr-0.5">
+        <p class="text-[11px] text-slate-400 text-center py-3">Memuat study time room...</p>
+      </div>
+    </div>
+  </section>
+
   <!-- Today's Focus Summary -->
   <section
     aria-label="Ringkasan Fokus Hari Ini"
-    class="mt-8 rounded-2xl bg-cream/65 border border-cream px-4 py-3.5 grid grid-cols-3 divide-x divide-navy/10 text-center"
+    class="mt-4 rounded-2xl bg-cream/65 border border-cream px-4 py-3.5 grid grid-cols-3 divide-x divide-navy/10 text-center"
   >
     <div class="px-2">
       <p class="text-[10px] font-medium text-slate-500 uppercase tracking-wide">Sesi Hari Ini</p>

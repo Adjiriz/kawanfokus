@@ -104,6 +104,31 @@
   const statMinutes = document.getElementById("stat-minutes");
   const statStreak = document.getElementById("stat-streak");
 
+  // Collapsible Room Study Time Panel
+  const btnToggleRoomPanel = document.getElementById("btn-toggle-room-panel");
+  const roomPanelBody = document.getElementById("room-panel-body");
+  const roomPanelChevron = document.getElementById("room-panel-chevron");
+  const roomPanelBadge = document.getElementById("room-panel-badge");
+  const timerRoomSelect = document.getElementById("timer-room-select");
+  const timerRoomMembers = document.getElementById("timer-room-members");
+  const SELECTED_ROOM_KEY = `kf_timer_room_${user.user_id}`;
+  let isRoomPanelOpen = false;
+  let roomRefreshTimer = null;
+
+  function escapeHtml(text) {
+    const div = document.createElement("div");
+    div.textContent = text ?? "";
+    return div.innerHTML;
+  }
+
+  function formatDurationShort(mins) {
+    const m = Number(mins) || 0;
+    if (m < 60) return `${m}m`;
+    const hrs = Math.floor(m / 60);
+    const rem = m % 60;
+    return rem > 0 ? `${hrs}j ${rem}m` : `${hrs}j`;
+  }
+
   function getCurrentPomoMinutes() {
     if (state.pomoPhase === "short_break") return state.pomoSettings.short;
     if (state.pomoPhase === "long_break") return state.pomoSettings.long;
@@ -426,6 +451,9 @@
 
       renderUI();
       startTicking();
+      if (isRoomPanelOpen && timerRoomSelect.value) {
+        loadSelectedRoomFocus(Number(timerRoomSelect.value));
+      }
       showToast(
         isBreak ? `${label} dimulai!` : "Sesi fokus dimulai. Aman pindah tab!",
         "success"
@@ -461,6 +489,9 @@
 
     resetClockToModeDefaults();
     loadTodayStats();
+    if (isRoomPanelOpen && timerRoomSelect.value) {
+      loadSelectedRoomFocus(Number(timerRoomSelect.value));
+    }
   }
 
   async function completeSession() {
@@ -675,6 +706,139 @@
     }
   });
 
+  async function loadRoomOptions() {
+    try {
+      const res = await fetch("/api/rooms", { headers: KFAuth.getHeaders() });
+      if (!res.ok) return;
+      const data = await res.json();
+      const rooms = data.rooms || [];
+
+      if (rooms.length === 0) {
+        timerRoomSelect.innerHTML = '<option value="">Belum ada room</option>';
+        timerRoomMembers.innerHTML =
+          '<p class="text-[11px] text-slate-400 text-center py-3">Belum ada study room. <a href="/room" class="text-navy font-semibold underline">Buat atau gabung room</a>.</p>';
+        return;
+      }
+
+      // Prioritaskan room yang sudah diikuti, lalu sisanya
+      const savedId = localStorage.getItem(SELECTED_ROOM_KEY);
+      timerRoomSelect.innerHTML = rooms
+        .map(
+          (r) =>
+            `<option value="${r.id}">${escapeHtml(r.name)}${r.is_member ? " ★" : ""}</option>`
+        )
+        .join("");
+
+      const hasSaved = savedId && rooms.some((r) => String(r.id) === String(savedId));
+      const defaultRoom = hasSaved
+        ? rooms.find((r) => String(r.id) === String(savedId))
+        : rooms.find((r) => r.is_member) || rooms[0];
+
+      if (defaultRoom) {
+        timerRoomSelect.value = String(defaultRoom.id);
+        roomPanelBadge.textContent = defaultRoom.name;
+        roomPanelBadge.classList.remove("hidden");
+        if (isRoomPanelOpen) {
+          loadSelectedRoomFocus(defaultRoom.id);
+        }
+      }
+    } catch (_) {
+      timerRoomMembers.innerHTML =
+        '<p class="text-[11px] text-coral text-center py-3">Gagal memuat daftar room.</p>';
+    }
+  }
+
+  async function loadSelectedRoomFocus(roomId) {
+    if (!roomId) return;
+    try {
+      const res = await fetch(`/api/rooms/${roomId}`, { headers: KFAuth.getHeaders() });
+      if (!res.ok) return;
+      const room = await res.json();
+
+      roomPanelBadge.textContent = room.name;
+      roomPanelBadge.classList.remove("hidden");
+
+      const members = room.members || [];
+      if (members.length === 0) {
+        timerRoomMembers.innerHTML = `
+          <div class="text-center py-3 space-y-1">
+            <p class="text-[11px] text-slate-400">Belum ada anggota di room <strong>${escapeHtml(room.name)}</strong>.</p>
+            <a href="/room" class="inline-block text-[11px] font-semibold text-navy underline">Gabung di halaman Room</a>
+          </div>
+        `;
+        return;
+      }
+
+      timerRoomMembers.innerHTML = members
+        .map((m) => {
+          const initial = (m.username || "U").charAt(0).toUpperCase();
+          const isMe = Number(m.id) === Number(user.user_id);
+          return `
+            <div class="flex items-center justify-between gap-2.5 rounded-xl bg-white border border-slate-100 px-3 py-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <div class="relative shrink-0 w-7 h-7 rounded-full bg-cream border ${
+                  m.is_focusing_now ? "border-coral" : "border-skyring"
+                } flex items-center justify-center text-[10px] font-bold text-navy">
+                  ${escapeHtml(initial)}
+                  ${
+                    m.is_focusing_now
+                      ? '<span class="w-2 h-2 rounded-full bg-emerald-500 border border-white absolute -bottom-0.5 -right-0.5"></span>'
+                      : ""
+                  }
+                </div>
+                <div class="min-w-0">
+                  <p class="text-[11px] font-bold text-navy truncate">
+                    ${escapeHtml(m.username)}${isMe ? ' <span class="text-[10px] font-medium text-coral">(Kamu)</span>' : ""}
+                  </p>
+                  <p class="text-[10px] ${
+                    m.is_focusing_now ? "text-emerald-600 font-medium" : "text-slate-400"
+                  } truncate">
+                    ${m.is_focusing_now ? "Sedang fokus" : `${m.today_sessions} sesi hari ini`}
+                  </p>
+                </div>
+              </div>
+              <span class="shrink-0 text-[11px] font-bold text-navy bg-cream/70 px-2.5 py-0.5 rounded-full tabular-nums">
+                ${formatDurationShort(m.today_minutes)}
+              </span>
+            </div>
+          `;
+        })
+        .join("");
+    } catch (_) {
+      timerRoomMembers.innerHTML =
+        '<p class="text-[11px] text-coral text-center py-3">Gagal memuat study time room.</p>';
+    }
+  }
+
+  btnToggleRoomPanel.addEventListener("click", () => {
+    isRoomPanelOpen = !isRoomPanelOpen;
+    btnToggleRoomPanel.setAttribute("aria-expanded", String(isRoomPanelOpen));
+    roomPanelBody.classList.toggle("hidden", !isRoomPanelOpen);
+    roomPanelChevron.classList.toggle("rotate-180", isRoomPanelOpen);
+
+    clearInterval(roomRefreshTimer);
+    if (isRoomPanelOpen) {
+      const selectedId = Number(timerRoomSelect.value);
+      if (selectedId) {
+        loadSelectedRoomFocus(selectedId);
+      } else {
+        loadRoomOptions();
+      }
+      roomRefreshTimer = setInterval(() => {
+        if (isRoomPanelOpen && timerRoomSelect.value) {
+          loadSelectedRoomFocus(Number(timerRoomSelect.value));
+        }
+      }, 15000);
+    }
+  });
+
+  timerRoomSelect.addEventListener("change", () => {
+    const selectedId = Number(timerRoomSelect.value);
+    if (!selectedId) return;
+    localStorage.setItem(SELECTED_ROOM_KEY, String(selectedId));
+    loadSelectedRoomFocus(selectedId);
+  });
+
   // Init
   syncPomoInputsUI();
   highlightCustomChip();
@@ -684,4 +848,5 @@
   loadAccountSettings();
   loadGoals();
   loadTodayStats();
+  loadRoomOptions();
 })();
