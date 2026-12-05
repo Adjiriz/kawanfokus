@@ -20,16 +20,18 @@ def generate_friend_code(conn, length=4):
 
 
 def get_db_connection():
-    """Membuka koneksi ke SQLite dan mengatur agar hasil query bisa diakses seperti dictionary."""
-    conn = sqlite3.connect(DB_NAME)
+    """Membuka koneksi ke SQLite dengan WAL mode dan busy_timeout agar aman diakses multi-thread."""
+    conn = sqlite3.connect(DB_NAME, timeout=15.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON;")
+    conn.execute("PRAGMA busy_timeout = 5000;")
     return conn
 
 
 def init_db():
     """Membuat tabel-tabel inti KawanFokus jika belum ada."""
     conn = get_db_connection()
+    conn.execute("PRAGMA journal_mode = WAL;")
     cursor = conn.cursor()
 
     # 1. Tabel Pengguna
