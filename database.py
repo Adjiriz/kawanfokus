@@ -1,6 +1,22 @@
+import secrets
 import sqlite3
+import string
 
 DB_NAME = "kawanfokus.db"
+
+
+def generate_friend_code(conn, length=4):
+    """Membuat kode unik 4 karakter (huruf kapital & angka tanpa karakter ambigu)."""
+    alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    for _ in range(50):
+        code = "".join(secrets.choice(alphabet) for _ in range(length))
+        exists = conn.execute(
+            "SELECT 1 FROM users WHERE friend_code = ?",
+            (code,)
+        ).fetchone()
+        if not exists:
+            return code
+    return "".join(secrets.choice(string.ascii_uppercase + string.digits) for _ in range(length))
 
 
 def get_db_connection():
@@ -24,9 +40,28 @@ def init_db():
             email TEXT UNIQUE NOT NULL,
             password_hash TEXT NOT NULL,
             current_streak INTEGER DEFAULT 0,
-            last_study_date TEXT
+            last_study_date TEXT,
+            is_verified INTEGER DEFAULT 1,
+            otp_code TEXT,
+            otp_expires_at TEXT
         )
     """)
+
+    # Migrasi aman untuk database lama agar kolom verifikasi OTP, foto profil, & kode unik tersedia
+    existing_user_cols = {
+        row["name"] for row in cursor.execute("PRAGMA table_info(users)").fetchall()
+    }
+    if "is_verified" not in existing_user_cols:
+        cursor.execute("ALTER TABLE users ADD COLUMN is_verified INTEGER DEFAULT 1")
+    if "otp_code" not in existing_user_cols:
+        cursor.execute("ALTER TABLE users ADD COLUMN otp_code TEXT")
+    if "otp_expires_at" not in existing_user_cols:
+        cursor.execute("ALTER TABLE users ADD COLUMN otp_expires_at TEXT")
+    if "avatar_url" not in existing_user_cols:
+        cursor.execute("ALTER TABLE users ADD COLUMN avatar_url TEXT")
+    if "friend_code" not in existing_user_cols:
+        cursor.execute("ALTER TABLE users ADD COLUMN friend_code TEXT")
+    cursor.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_friend_code ON users(friend_code)")
 
     # 2. Tabel Mata Kuliah
     cursor.execute("""
@@ -150,6 +185,18 @@ def init_db():
         )
     """)
 
+    # 11. Tabel Cache AI Study Summary per Akun (hemat RAM/CPU untuk banyak user)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS ai_summaries (
+            user_id INTEGER PRIMARY KEY,
+            summary_text TEXT NOT NULL,
+            source TEXT DEFAULT 'ollama',
+            model_name TEXT DEFAULT 'qwen2.5:0.5b',
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+        )
+    """)
+
     # Buat 1 akun dummy awal agar bisa langsung dipakai mengetes fitur tanpa bikin halaman login dulu
     cursor.execute("""
         INSERT OR IGNORE INTO users (id, username, email, password_hash)
@@ -196,6 +243,14 @@ def init_db():
         INSERT OR IGNORE INTO room_members (room_id, user_id, current_activity)
         VALUES (1, 2, 'Belajar Integral Bab 4')
     """)
+
+    # Pastikan semua user yang sudah ada memiliki kode unik 4 karakter
+    users_without_code = cursor.execute(
+        "SELECT id FROM users WHERE friend_code IS NULL OR friend_code = ''"
+    ).fetchall()
+    for u in users_without_code:
+        code = generate_friend_code(conn)
+        cursor.execute("UPDATE users SET friend_code = ? WHERE id = ?", (code, u["id"]))
 
     conn.commit()
     conn.close()

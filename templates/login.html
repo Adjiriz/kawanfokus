@@ -40,7 +40,7 @@
         type="email"
         required
         autocomplete="email"
-        placeholder="xx@kampus.ac.id"
+        placeholder="nama@ui.ac.id"
         class="w-full rounded-full border border-slate-200 px-5 py-3.5 text-sm text-navy placeholder:text-slate-400 focus:outline-none focus:border-navy focus:ring-2 focus:ring-navy/10 transition"
       />
     </div>
@@ -139,7 +139,13 @@
 
         const data = await res.json();
         if (!res.ok) {
-          errorBox.textContent = data.error || "Gagal masuk. Periksa kembali kredensial Anda.";
+          if (data.requires_verification && data.email) {
+            errorBox.innerHTML = `${data.error} <a href="/signup?verify=${encodeURIComponent(
+              data.email
+            )}" class="underline font-bold ml-1">Verifikasi sekarang</a>`;
+          } else {
+            errorBox.textContent = data.error || "Gagal masuk. Periksa kembali kredensial Anda.";
+          }
           errorBox.classList.remove("hidden");
           return;
         }

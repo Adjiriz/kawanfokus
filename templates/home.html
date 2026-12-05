@@ -10,18 +10,24 @@
     <div class="min-w-0">
       <p id="today-date" class="text-xs text-slate-500 font-normal">Thursday, December 4</p>
       <h1 id="user-greeting" class="text-2xl font-bold text-navy leading-snug truncate mt-0.5">
-        Good Morning, User!
+        Morning, User!
       </h1>
     </div>
 
-    <!-- User Avatar + Quick Logout Menu -->
+    <!-- User Avatar + Profile Menu (Ganti Username, Foto Profil, Logout) -->
     <div class="relative shrink-0">
       <button
         id="avatar-btn"
         type="button"
         aria-label="Profil Pengguna"
-        class="w-12 h-12 rounded-full border-2 border-skyring p-0.5 flex items-center justify-center focus:outline-none focus:ring-2 focus:ring-skyring/50 transition"
+        class="w-12 h-12 rounded-full border-2 border-skyring p-0.5 flex items-center justify-center focus:outline-none focus:ring-2 focus:ring-skyring/50 transition overflow-hidden"
       >
+        <img
+          id="avatar-img"
+          src=""
+          alt="Foto Profil"
+          class="hidden w-full h-full rounded-full object-cover"
+        />
         <span
           id="avatar-initial"
           class="w-full h-full rounded-full bg-cream flex items-center justify-center text-navy font-semibold text-sm"
@@ -30,13 +36,36 @@
         </span>
       </button>
 
+      <!-- Hidden File Input for Avatar Upload (mendukung JPG, PNG, WebP, HEIC/HEIF) -->
+      <input id="avatar-file-input" type="file" accept="image/*,.heic,.heif" class="hidden" />
+
       <!-- Profile Popover -->
       <div
         id="profile-menu"
-        class="hidden absolute right-0 mt-2 w-48 rounded-2xl bg-white border border-slate-100 shadow-lg p-3 z-30"
+        class="hidden absolute right-0 mt-2 w-56 rounded-2xl bg-white border border-slate-100 shadow-lg p-3 z-30 space-y-1"
       >
-        <p id="menu-username" class="text-xs font-semibold text-navy truncate">User</p>
-        <p id="menu-email" class="text-[11px] text-slate-400 truncate mb-2.5">user@kampus.ac.id</p>
+        <div class="px-2 pb-2 mb-1 border-b border-slate-100">
+          <div class="flex items-center justify-between gap-2">
+            <p id="menu-username" class="text-xs font-bold text-navy truncate">User</p>
+            <span id="menu-code" class="hidden shrink-0 px-2 py-0.5 rounded-full bg-cream text-[10px] font-bold text-navy tracking-wider"></span>
+          </div>
+          <p id="menu-email" class="text-[11px] text-slate-400 truncate mt-0.5">user@ui.ac.id</p>
+        </div>
+
+        <button
+          id="btn-edit-username"
+          type="button"
+          class="w-full text-left px-3 py-2 rounded-xl text-xs font-medium text-navy hover:bg-slate-50 transition-colors"
+        >
+          Ganti Username
+        </button>
+        <button
+          id="btn-change-avatar"
+          type="button"
+          class="w-full text-left px-3 py-2 rounded-xl text-xs font-medium text-navy hover:bg-slate-50 transition-colors"
+        >
+          Ganti Foto Profil
+        </button>
         <button
           id="logout-btn"
           type="button"
@@ -90,17 +119,16 @@
     </a>
   </section>
 
-  <!-- Section 2: Plan for Today (Courses & Goals from Backend API) -->
+  <!-- Section 2: Plan for Today (Read-only overview; kelola di tab Target) -->
   <section aria-labelledby="plan-heading">
     <div class="flex items-center justify-between mb-3">
       <h2 id="plan-heading" class="text-[17px] font-medium text-navy">Plan for Today</h2>
-      <button
-        id="open-quick-add"
-        type="button"
-        class="text-xs font-medium text-navy hover:text-coral transition-colors"
+      <a
+        href="/target"
+        class="text-xs font-medium text-slate-400 hover:text-navy transition-colors"
       >
-        + Tambah
-      </button>
+        Kelola di Target &rarr;
+      </a>
     </div>
 
     <!-- Ringkasan Mata Kuliah (GET /api/courses) -->
@@ -109,7 +137,7 @@
     </div>
 
     <!-- Daftar Target Belajar (GET /api/goals) -->
-    <div id="goals-list" class="space-y-3.5 mt-1">
+    <div id="goals-list" class="space-y-3 mt-1">
       <p class="text-xs text-slate-400 py-2">Memuat target belajar hari ini...</p>
     </div>
   </section>
@@ -119,84 +147,56 @@
     <h2 id="friends-heading" class="text-[17px] font-medium text-navy mb-3.5">Active Friends</h2>
 
     <div id="active-friends-row" class="flex items-center gap-3.5 overflow-x-auto no-scrollbar">
-      {% set friends = [
-        ('User', 'border-skyring'),
-        ('User', 'border-pinkring'),
-        ('User', 'border-coral'),
-        ('User', 'border-skyring')
-      ] %}
-      {% for name, ring in friends %}
-      <a href="/social" class="flex flex-col items-center group">
-        <div class="w-12 h-12 rounded-full border-2 {{ ring }} p-0.5 transition-transform group-hover:scale-105">
-          <div class="w-full h-full rounded-full bg-cream"></div>
-        </div>
-        <span class="text-[11px] text-slate-500 mt-1.5">{{ name }}</span>
-      </a>
-      {% endfor %}
-
-      <a href="/social" class="text-xs text-slate-500 hover:text-navy font-medium ml-1 self-center pb-5">
-        +3 more
-      </a>
+      <span class="text-xs text-slate-400">Memuat daftar teman...</span>
     </div>
+  </section>
+
+  <!-- Section 4: AI Study Summary (Ollama qwen2.5:0.5b + Smart Fallback) -->
+  <section
+    aria-labelledby="ai-summary-heading"
+    class="rounded-3xl bg-gradient-to-br from-skyring/25 via-white to-cream/70 border border-skyring/40 p-4 shadow-sm"
+  >
+    <div class="flex items-center gap-2.5 mb-2.5">
+      <span class="w-7 h-7 rounded-xl bg-navy text-white flex items-center justify-center shrink-0">
+        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z" />
+        </svg>
+      </span>
+      <h2 id="ai-summary-heading" class="text-sm font-bold text-navy leading-none">AI Study Summary</h2>
+    </div>
+
+    <p id="ai-summary-text" class="text-xs text-navy/85 leading-relaxed">
+      Menyiapkan ringkasan belajarmu...
+    </p>
   </section>
 </main>
 
-<!-- Quick Add Course / Goal Modal -->
+<!-- Modal: Ganti Username -->
 <div
-  id="quick-add-modal"
-  class="hidden fixed inset-0 z-50 bg-navy/30 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-4"
+  id="username-modal"
+  class="hidden fixed inset-0 z-50 bg-navy/35 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-4"
 >
-  <div class="w-full max-w-md bg-white rounded-3xl p-6 shadow-xl space-y-4">
+  <div class="w-full max-w-md bg-white rounded-3xl p-6 shadow-xl space-y-4 animate-fade-up">
     <div class="flex items-center justify-between">
-      <h3 class="text-base font-bold text-navy">Tambah Target Belajar</h3>
-      <button id="close-quick-add" type="button" class="text-slate-400 hover:text-navy text-lg leading-none">&times;</button>
+      <h3 class="text-base font-bold text-navy">Ganti Username</h3>
+      <button id="close-username-modal" type="button" class="text-slate-400 hover:text-navy text-lg leading-none">&times;</button>
     </div>
 
-    <!-- Form Tambah Mata Kuliah -->
-    <form id="add-course-form" class="flex gap-2">
+    <form id="edit-username-form" class="space-y-3">
       <input
-        id="new-course-name"
+        id="input-new-username"
         type="text"
-        placeholder="Mata kuliah baru (mis. Kalkulus)"
-        class="flex-1 rounded-full border border-slate-200 px-4 py-2.5 text-xs text-navy placeholder:text-slate-400 focus:outline-none focus:border-navy"
+        required
+        minlength="3"
+        maxlength="30"
+        placeholder="Username baru (3–30 karakter)"
+        class="w-full rounded-2xl border border-slate-200 px-4 py-2.5 text-xs text-navy focus:outline-none focus:border-navy"
       />
       <button
         type="submit"
-        class="rounded-full bg-cream hover:bg-amber-100 text-navy font-medium text-xs px-4 py-2.5 transition-colors"
+        class="w-full rounded-full bg-navy hover:bg-navy-dark text-white text-xs font-semibold py-3 transition-colors"
       >
-        + MK
-      </button>
-    </form>
-
-    <hr class="border-slate-100" />
-
-    <!-- Form Tambah Target -->
-    <form id="add-goal-form" class="space-y-3">
-      <div>
-        <label for="goal-course-select" class="block text-xs font-medium text-navy mb-1">Mata Kuliah</label>
-        <select
-          id="goal-course-select"
-          required
-          class="w-full rounded-full border border-slate-200 px-4 py-2.5 text-xs text-navy bg-white focus:outline-none focus:border-navy"
-        >
-          <option value="">Pilih mata kuliah...</option>
-        </select>
-      </div>
-      <div>
-        <label for="new-goal-title" class="block text-xs font-medium text-navy mb-1">Target Belajar</label>
-        <input
-          id="new-goal-title"
-          type="text"
-          required
-          placeholder="Mis. Latihan integral"
-          class="w-full rounded-full border border-slate-200 px-4 py-2.5 text-xs text-navy placeholder:text-slate-400 focus:outline-none focus:border-navy"
-        />
-      </div>
-      <button
-        type="submit"
-        class="w-full rounded-full bg-navy hover:bg-navy-dark text-white text-xs font-medium py-3 transition-colors"
-      >
-        Simpan Target
+        Simpan Username
       </button>
     </form>
   </div>
@@ -211,15 +211,45 @@
     in_progress: "Sedang fokus",
     done: "Selesai",
   };
-  const NEXT_STATUS = {
-    todo: "in_progress",
-    in_progress: "done",
-    done: "todo",
-  };
-  const SAMPLE_SLOTS = ["09:00", "13:00", "15:00", "19:00", "20:30"];
 
   let cachedCourses = [];
   let activeCourseFilter = null;
+
+  function renderProfileHeader(user) {
+    document.getElementById("user-greeting").textContent = `${getTimeGreeting()}, ${user.username}!`;
+    document.getElementById("menu-username").textContent = user.username;
+    document.getElementById("menu-email").textContent = user.email || "Akun KawanFokus";
+
+    const codeEl = document.getElementById("menu-code");
+    if (user.friend_code) {
+      codeEl.textContent = `#${user.friend_code}`;
+      codeEl.classList.remove("hidden");
+    }
+
+    const avatarImg = document.getElementById("avatar-img");
+    const avatarInitial = document.getElementById("avatar-initial");
+    if (user.avatar_url) {
+      avatarImg.src = user.avatar_url;
+      avatarImg.classList.remove("hidden");
+      avatarInitial.classList.add("hidden");
+    } else {
+      avatarImg.classList.add("hidden");
+      avatarInitial.classList.remove("hidden");
+      avatarInitial.textContent = (user.username || "U").charAt(0).toUpperCase();
+    }
+  }
+
+  async function syncProfileFromServer() {
+    try {
+      const res = await fetch("/api/profile", { headers: KFAuth.getHeaders() });
+      if (!res.ok) return;
+      const profile = await res.json();
+      KFAuth.setUser(profile);
+      renderProfileHeader(profile);
+    } catch (_) {
+      // Gunakan cache lokal jika offline
+    }
+  }
 
   document.addEventListener("DOMContentLoaded", () => {
     const user = KFAuth.requireAuth();
@@ -227,10 +257,7 @@
 
     // Populate Header
     document.getElementById("today-date").textContent = getFormattedToday();
-    document.getElementById("user-greeting").textContent = `${getTimeGreeting()}, ${user.username}!`;
-    document.getElementById("avatar-initial").textContent = (user.username || "U").charAt(0).toUpperCase();
-    document.getElementById("menu-username").textContent = user.username;
-    document.getElementById("menu-email").textContent = user.email || "Akun KawanFokus";
+    renderProfileHeader(user);
 
     // Profile popover toggle
     const avatarBtn = document.getElementById("avatar-btn");
@@ -241,27 +268,153 @@
     });
     document.addEventListener("click", () => profileMenu.classList.add("hidden"));
 
+    // Ganti Username Modal
+    const usernameModal = document.getElementById("username-modal");
+    const newUsernameInput = document.getElementById("input-new-username");
+    document.getElementById("btn-edit-username").addEventListener("click", () => {
+      profileMenu.classList.add("hidden");
+      const current = KFAuth.getUser();
+      newUsernameInput.value = current ? current.username : "";
+      usernameModal.classList.remove("hidden");
+      newUsernameInput.focus();
+    });
+    document.getElementById("close-username-modal").addEventListener("click", () => {
+      usernameModal.classList.add("hidden");
+    });
+    usernameModal.addEventListener("click", (e) => {
+      if (e.target === usernameModal) usernameModal.classList.add("hidden");
+    });
+    document.getElementById("edit-username-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const username = newUsernameInput.value.trim();
+      if (username.length < 3 || username.length > 30) {
+        showToast("Username harus 3–30 karakter.", "error");
+        return;
+      }
+      try {
+        const res = await fetch("/api/profile", {
+          method: "PATCH",
+          headers: KFAuth.getHeaders(),
+          body: JSON.stringify({ username }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showToast(data.error || "Gagal mengganti username.", "error");
+          return;
+        }
+        KFAuth.setUser(data.user);
+        renderProfileHeader(data.user);
+        usernameModal.classList.add("hidden");
+        showToast("Username berhasil diperbarui!", "success");
+      } catch (_) {
+        showToast("Gagal terhubung ke server.", "error");
+      }
+    });
+
+    // Ganti Foto Profil (maks 5 MB + auto-compress, dukung HEIC/HEIF via server)
+    const avatarFileInput = document.getElementById("avatar-file-input");
+    document.getElementById("btn-change-avatar").addEventListener("click", () => {
+      profileMenu.classList.add("hidden");
+      avatarFileInput.click();
+    });
+    avatarFileInput.addEventListener("change", async () => {
+      const file = avatarFileInput.files && avatarFileInput.files[0];
+      if (!file) return;
+
+      if (file.size > 5 * 1024 * 1024) {
+        showToast("Ukuran file maksimal 5 MB.", "error");
+        avatarFileInput.value = "";
+        return;
+      }
+
+      const lowerName = (file.name || "").toLowerCase();
+      const isHeic =
+        lowerName.endsWith(".heic") ||
+        lowerName.endsWith(".heif") ||
+        file.type === "image/heic" ||
+        file.type === "image/heif";
+
+      async function uploadViaServer(rawFile) {
+        const formData = new FormData();
+        formData.append("avatar", rawFile);
+        const current = KFAuth.getUser();
+        const headers = current && current.user_id ? { "X-User-Id": String(current.user_id) } : {};
+        const res = await fetch("/api/profile/avatar", {
+          method: "POST",
+          headers,
+          body: formData,
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error || "Gagal memproses foto profil di server.");
+        }
+        return data;
+      }
+
+      try {
+        showToast("Memproses & mengompres foto profil...", "info");
+        let data;
+        if (isHeic) {
+          data = await uploadViaServer(file);
+        } else {
+          try {
+            const compressed = await compressAvatarFile(file, 256, 0.82);
+            const res = await fetch("/api/profile", {
+              method: "PATCH",
+              headers: KFAuth.getHeaders(),
+              body: JSON.stringify({ avatar_url: compressed }),
+            });
+            data = await res.json();
+            if (!res.ok) throw new Error(data.error || "Gagal menyimpan foto profil.");
+          } catch (_) {
+            // Fallback ke konversi server jika browser gagal decode format gambar
+            data = await uploadViaServer(file);
+          }
+        }
+
+        KFAuth.setUser(data.user);
+        renderProfileHeader(data.user);
+        showToast("Foto profil berhasil diperbarui!", "success");
+      } catch (err) {
+        showToast(err.message || "Gagal memproses gambar.", "error");
+      } finally {
+        avatarFileInput.value = "";
+      }
+    });
+
     document.getElementById("logout-btn").addEventListener("click", () => {
       KFAuth.clearUser();
       window.location.href = "/login";
     });
 
-    // Quick-add modal
-    const modal = document.getElementById("quick-add-modal");
-    document.getElementById("open-quick-add").addEventListener("click", () => modal.classList.remove("hidden"));
-    document.getElementById("close-quick-add").addEventListener("click", () => modal.classList.add("hidden"));
-    modal.addEventListener("click", (e) => {
-      if (e.target === modal) modal.classList.add("hidden");
-    });
-
-    document.getElementById("add-course-form").addEventListener("submit", handleAddCourse);
-    document.getElementById("add-goal-form").addEventListener("submit", handleAddGoal);
-
+    syncProfileFromServer();
     loadDashboardData();
   });
 
   async function loadDashboardData() {
-    await Promise.all([loadCourses(), loadGoals(), loadConsistency(), loadActiveFriends()]);
+    await Promise.all([
+      loadCourses(),
+      loadGoals(),
+      loadConsistency(),
+      loadActiveFriends(),
+      loadAiSummary(),
+    ]);
+  }
+
+  async function loadAiSummary() {
+    const textEl = document.getElementById("ai-summary-text");
+    if (!textEl) return;
+
+    try {
+      const res = await fetch("/api/ai-summary", {
+        headers: KFAuth.getHeaders(),
+      });
+      if (!res.ok) throw new Error("Gagal memuat summary");
+      const data = await res.json();
+      textEl.textContent = data.summary || "Belum ada ringkasan belajar.";
+    } catch (_) {
+      textEl.textContent = "Ringkasan belajar belum tersedia saat ini.";
+    }
   }
 
   async function loadActiveFriends() {
@@ -272,7 +425,13 @@
       if (!res.ok) return;
       const data = await res.json();
       const allFriends = [...(data.online_friends || []), ...(data.offline_friends || [])];
-      if (allFriends.length === 0) return;
+      if (allFriends.length === 0) {
+        row.innerHTML = `
+          <span class="text-xs text-slate-400">Belum ada teman.</span>
+          <a href="/social" class="text-xs font-semibold text-navy hover:text-coral transition">Lihat semua</a>
+        `;
+        return;
+      }
 
       const rings = ["border-skyring", "border-pinkring", "border-coral", "border-skyring"];
       const visible = allFriends.slice(0, 4);
@@ -282,12 +441,14 @@
         .map((f, idx) => {
           const isOnline = (data.online_friends || []).some((o) => o.id === f.id);
           const initial = (f.username || "U").charAt(0).toUpperCase();
+          const avatarInner = f.avatar_url
+            ? `<img src="${escapeHtml(f.avatar_url)}" alt="${escapeHtml(f.username)}" class="w-full h-full rounded-full object-cover" />`
+            : `<div class="w-full h-full rounded-full bg-cream flex items-center justify-center text-xs font-bold text-navy">${escapeHtml(initial)}</div>`;
+
           return `
-            <a href="/social" class="flex flex-col items-center group shrink-0">
-              <div class="relative w-12 h-12 rounded-full border-2 ${rings[idx % rings.length]} p-0.5 transition-transform group-hover:scale-105">
-                <div class="w-full h-full rounded-full bg-cream flex items-center justify-center text-xs font-bold text-navy">
-                  ${escapeHtml(initial)}
-                </div>
+            <div class="flex flex-col items-center shrink-0">
+              <div class="relative w-12 h-12 rounded-full border-2 ${rings[idx % rings.length]} p-0.5 overflow-hidden">
+                ${avatarInner}
                 ${
                   isOnline
                     ? '<span class="w-3 h-3 rounded-full bg-emerald-500 border-2 border-white absolute -bottom-0.5 -right-0.5"></span>'
@@ -295,7 +456,7 @@
                 }
               </div>
               <span class="text-[11px] text-slate-500 mt-1.5 max-w-[56px] truncate">${escapeHtml(f.username)}</span>
-            </a>
+            </div>
           `;
         })
         .join("");
@@ -306,7 +467,7 @@
           extraCount > 0 ? `+${extraCount} more` : "Lihat semua"
         }</a>`;
     } catch (_) {
-      // Gunakan tampilan bawaan jika gagal
+      row.innerHTML = '<a href="/social" class="text-xs text-slate-500 hover:text-navy font-medium">Lihat semua</a>';
     }
   }
 
@@ -342,25 +503,15 @@
 
   async function loadCourses() {
     const container = document.getElementById("courses-summary");
-    const select = document.getElementById("goal-course-select");
 
     try {
       const res = await fetch("/api/courses", { headers: KFAuth.getHeaders() });
       const courses = await res.json();
       cachedCourses = Array.isArray(courses) ? courses : [];
 
-      // Populate select inside modal
-      select.innerHTML = '<option value="">Pilih mata kuliah...</option>';
-      cachedCourses.forEach((c) => {
-        const opt = document.createElement("option");
-        opt.value = c.id;
-        opt.textContent = c.name;
-        select.appendChild(opt);
-      });
-
       if (cachedCourses.length === 0) {
         container.innerHTML = `
-          <span class="text-xs text-slate-400">Belum ada mata kuliah. Klik "+ Tambah" untuk memulai.</span>
+          <span class="text-xs text-slate-400">Belum ada mata kuliah.</span>
         `;
         return;
       }
@@ -423,9 +574,6 @@
         listEl.innerHTML = `
           <div class="rounded-2xl border border-dashed border-slate-200 px-4 py-5 text-center">
             <p class="text-xs text-slate-500">Belum ada target belajar untuk hari ini.</p>
-            <button type="button" onclick="document.getElementById('quick-add-modal').classList.remove('hidden')" class="mt-2 text-xs font-semibold text-navy underline underline-offset-2">
-              Buat target pertama
-            </button>
           </div>
         `;
         return;
@@ -434,22 +582,13 @@
       listEl.innerHTML = goals
         .map((goal, idx) => {
           const dotColor = goal.status === "done" ? "bg-coral" : DOT_COLORS[idx % DOT_COLORS.length];
-          const timeSlot = SAMPLE_SLOTS[idx % SAMPLE_SLOTS.length];
           const statusLabel = STATUS_LABELS[goal.status] || goal.status;
           const isDone = goal.status === "done";
 
           return `
-            <div
-              data-goal-id="${goal.id}"
-              data-goal-status="${goal.status}"
-              class="goal-row flex items-start gap-3.5 cursor-pointer group"
-              title="Klik untuk ubah status target"
-            >
-              <div class="flex items-center gap-2.5 pt-0.5 shrink-0">
-                <span class="text-xs text-slate-500 w-10">${timeSlot}</span>
-                <span class="w-2.5 h-2.5 rounded-full ${dotColor} shrink-0 transition-transform group-hover:scale-125"></span>
-              </div>
-              <div class="flex-1 min-w-0 border-b border-slate-100 pb-3.5">
+            <div class="flex items-start gap-3">
+              <span class="w-2.5 h-2.5 rounded-full ${dotColor} shrink-0 mt-1.5"></span>
+              <div class="flex-1 min-w-0 border-b border-slate-100 pb-3">
                 <p class="text-sm font-semibold text-navy leading-snug ${isDone ? "line-through opacity-55" : ""}">
                   ${escapeHtml(goal.title)}
                 </p>
@@ -461,89 +600,8 @@
           `;
         })
         .join("");
-
-      listEl.querySelectorAll(".goal-row").forEach((row) => {
-        row.addEventListener("click", () => {
-          const id = Number(row.getAttribute("data-goal-id"));
-          const current = row.getAttribute("data-goal-status");
-          toggleGoalStatus(id, NEXT_STATUS[current] || "todo");
-        });
-      });
     } catch (err) {
       listEl.innerHTML = '<p class="text-xs text-coral">Gagal memuat target belajar.</p>';
-    }
-  }
-
-  async function toggleGoalStatus(goalId, nextStatus) {
-    try {
-      const res = await fetch(`/api/goals/${goalId}`, {
-        method: "PATCH",
-        headers: KFAuth.getHeaders(),
-        body: JSON.stringify({ status: nextStatus }),
-      });
-      if (res.ok) {
-        showToast(`Status diperbarui: ${STATUS_LABELS[nextStatus]}`, "success");
-        loadGoals();
-      }
-    } catch (err) {
-      showToast("Gagal memperbarui status.", "error");
-    }
-  }
-
-  async function handleAddCourse(e) {
-    e.preventDefault();
-    const input = document.getElementById("new-course-name");
-    const name = input.value.trim();
-    if (!name) return;
-
-    try {
-      const res = await fetch("/api/courses", {
-        method: "POST",
-        headers: KFAuth.getHeaders(),
-        body: JSON.stringify({ name }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        showToast(data.error || "Gagal menambah mata kuliah.", "error");
-        return;
-      }
-      input.value = "";
-      showToast(`Mata kuliah "${data.name}" ditambahkan!`, "success");
-      await loadCourses();
-      document.getElementById("goal-course-select").value = String(data.id);
-    } catch (err) {
-      showToast("Gagal terhubung ke server.", "error");
-    }
-  }
-
-  async function handleAddGoal(e) {
-    e.preventDefault();
-    const courseId = Number(document.getElementById("goal-course-select").value);
-    const titleInput = document.getElementById("new-goal-title");
-    const title = titleInput.value.trim();
-
-    if (!courseId || !title) {
-      showToast("Pilih mata kuliah dan isi judul target.", "error");
-      return;
-    }
-
-    try {
-      const res = await fetch("/api/goals", {
-        method: "POST",
-        headers: KFAuth.getHeaders(),
-        body: JSON.stringify({ course_id: courseId, title }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        showToast(data.error || "Gagal menambah target.", "error");
-        return;
-      }
-      titleInput.value = "";
-      document.getElementById("quick-add-modal").classList.add("hidden");
-      showToast("Target belajar ditambahkan!", "success");
-      loadGoals();
-    } catch (err) {
-      showToast("Gagal terhubung ke server.", "error");
     }
   }
 
