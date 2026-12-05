@@ -11,15 +11,23 @@
   const myFriendCodeEl = document.getElementById("my-friend-code");
   const mySocialUsernameEl = document.getElementById("my-social-username");
   const btnCopyCode = document.getElementById("btn-copy-code");
-  const onlineCount = document.getElementById("online-count");
-  const onlineList = document.getElementById("online-list");
+  const focusingCount = document.getElementById("focusing-count");
+  const focusingList = document.getElementById("focusing-list");
   const requestsSection = document.getElementById("requests-section");
   const requestsCount = document.getElementById("requests-count");
   const requestsList = document.getElementById("requests-list");
-  const offlineList = document.getElementById("offline-list");
+  const otherFriendsList = document.getElementById("other-friends-list");
   const discoverSection = document.getElementById("discover-section");
   const discoverList = document.getElementById("discover-list");
   let currentMyCode = user.friend_code || "";
+
+  function formatMinutesShort(mins) {
+    const m = Number(mins) || 0;
+    if (m < 60) return `${m}m`;
+    const hrs = Math.floor(m / 60);
+    const rem = m % 60;
+    return rem > 0 ? `${hrs}j ${rem}m` : `${hrs}j`;
+  }
 
   function escapeHtml(text) {
     const div = document.createElement("div");
@@ -56,38 +64,35 @@
       });
     }
 
-    const online = data.online_friends || [];
+    const focusing = data.focusing_friends || [];
     const requests = data.incoming_requests || [];
-    const offline = data.offline_friends || [];
+    const others = data.other_friends || [];
     const discover = data.discover || [];
 
-    // Online
-    onlineCount.textContent = `${online.length} aktif`;
-    onlineList.innerHTML =
-      online.length === 0
-        ? `<p class="text-xs text-slate-400 py-1">Belum ada teman yang sedang belajar saat ini.</p>`
-        : online
+    // Sedang Fokus (ala YPT)
+    focusingCount.textContent = `${focusing.length} fokus`;
+    focusingList.innerHTML =
+      focusing.length === 0
+        ? `<p class="text-xs text-slate-400 py-1">Belum ada teman yang sedang fokus saat ini.</p>`
+        : focusing
             .map(
               (f, idx) => `
-              <div class="flex items-center justify-between gap-3 rounded-2xl border border-slate-100 bg-white p-3 shadow-sm">
+              <div class="flex items-center justify-between gap-3 rounded-2xl border border-coral/35 bg-coral/5 p-3 shadow-sm">
                 <div class="flex items-center gap-3 min-w-0">
                   <div class="relative shrink-0">
-                    <div class="w-11 h-11 rounded-full border-2 ${RING_COLORS[idx % RING_COLORS.length]} p-0.5 overflow-hidden">
+                    <div class="w-11 h-11 rounded-full border-2 border-coral p-0.5 overflow-hidden">
                       ${renderAvatarInner(f)}
                     </div>
-                    <span class="w-3 h-3 rounded-full bg-emerald-500 border-2 border-white absolute -bottom-0.5 -right-0.5"></span>
+                    <span class="w-3 h-3 rounded-full bg-coral animate-pulse border-2 border-white absolute -bottom-0.5 -right-0.5"></span>
                   </div>
                   <div class="min-w-0">
                     <p class="text-xs font-bold text-navy truncate">${escapeHtml(f.username)}${renderCodeBadge(f.friend_code)}</p>
-                    <p class="text-[11px] text-emerald-600 font-medium truncate">${escapeHtml(f.status_text)}</p>
+                    <p class="text-[11px] text-coral font-semibold truncate">Sedang fokus</p>
                   </div>
                 </div>
-                <a
-                  href="/room"
-                  class="shrink-0 rounded-full bg-cream text-navy hover:bg-skyring/40 text-[10px] font-semibold px-3 py-1.5 transition"
-                >
-                  Lihat Room
-                </a>
+                <span class="shrink-0 rounded-full bg-white border border-coral/25 text-navy text-[11px] font-bold px-3 py-1 tabular-nums">
+                  ${formatMinutesShort(f.today_minutes)}
+                </span>
               </div>
             `
             )
@@ -132,16 +137,16 @@
       )
       .join("");
 
-    // Offline Friends
-    offlineList.innerHTML =
-      offline.length === 0
-        ? `<p class="text-xs text-slate-400 py-1">Tidak ada teman offline.</p>`
-        : offline
+    // Teman Lainnya (tidak sedang fokus)
+    otherFriendsList.innerHTML =
+      others.length === 0
+        ? `<p class="text-xs text-slate-400 py-1">Belum ada teman lainnya.</p>`
+        : others
             .map(
-              (f) => `
+              (f, idx) => `
               <div class="flex items-center justify-between gap-3 rounded-2xl border border-slate-100 bg-slate-50/70 p-3">
                 <div class="flex items-center gap-3 min-w-0">
-                  <div class="w-10 h-10 rounded-full border-2 border-slate-200 p-0.5 shrink-0 opacity-80 overflow-hidden">
+                  <div class="w-10 h-10 rounded-full border-2 ${RING_COLORS[idx % RING_COLORS.length]} p-0.5 shrink-0 opacity-85 overflow-hidden">
                     ${renderAvatarInner(f)}
                   </div>
                   <div class="min-w-0">
@@ -149,7 +154,9 @@
                     <p class="text-[11px] text-slate-400">${escapeHtml(f.status_text)}</p>
                   </div>
                 </div>
-                <span class="text-[10px] font-medium text-slate-400">Offline</span>
+                <span class="shrink-0 rounded-full bg-white border border-slate-200 px-2.5 py-0.5 text-[11px] font-semibold text-slate-500 tabular-nums">
+                  ${formatMinutesShort(f.today_minutes)}
+                </span>
               </div>
             `
             )

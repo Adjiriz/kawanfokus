@@ -730,31 +730,28 @@
 
   async function loadRoomOptions() {
     try {
-      const res = await fetch("/api/rooms", { headers: KFAuth.getHeaders() });
+      const res = await fetch("/api/rooms?joined_only=1", { headers: KFAuth.getHeaders() });
       if (!res.ok) return;
       const data = await res.json();
       const rooms = data.rooms || [];
 
       if (rooms.length === 0) {
-        timerRoomSelect.innerHTML = '<option value="">Belum ada room</option>';
+        timerRoomSelect.innerHTML = '<option value="">Belum join room</option>';
+        roomPanelBadge.classList.add("hidden");
         timerRoomMembers.innerHTML =
-          '<p class="text-[11px] text-slate-400 text-center py-3">Belum ada study room. <a href="/room" class="text-navy font-semibold underline">Buat atau gabung room</a>.</p>';
+          '<p class="text-[11px] text-slate-400 text-center py-3">Kamu belum bergabung ke Study Room. <a href="/room" class="text-navy font-semibold underline">Gabung room dulu</a> untuk melihat teman belajar.</p>';
         return;
       }
 
-      // Prioritaskan room yang sudah diikuti, lalu sisanya
       const savedId = localStorage.getItem(SELECTED_ROOM_KEY);
       timerRoomSelect.innerHTML = rooms
-        .map(
-          (r) =>
-            `<option value="${r.id}">${escapeHtml(r.name)}${r.is_member ? " ★" : ""}</option>`
-        )
+        .map((r) => `<option value="${r.id}">${escapeHtml(r.name)}</option>`)
         .join("");
 
       const hasSaved = savedId && rooms.some((r) => String(r.id) === String(savedId));
       const defaultRoom = hasSaved
         ? rooms.find((r) => String(r.id) === String(savedId))
-        : rooms.find((r) => r.is_member) || rooms[0];
+        : rooms[0];
 
       if (defaultRoom) {
         timerRoomSelect.value = String(defaultRoom.id);

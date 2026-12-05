@@ -1375,39 +1375,54 @@ def _generate_access_code(length=6):
 
 @app.route("/api/rooms", methods=["GET"])
 def get_rooms():
-    """Mengambil daftar public study room dan private room yang diikuti pengguna."""
+    """Mengambil daftar study room (ala YPT: daftar anggota hanya terbuka untuk room yang diikuti)."""
     user_id = get_request_user_id()
     query = (request.args.get("q") or "").strip().lower()
+    joined_only = request.args.get("joined_only", "0").strip().lower() in ("1", "true", "yes")
 
     conn = get_db_connection()
     rows = conn.execute("""
         SELECT r.id, r.name, r.topic, r.room_type, r.access_code, r.max_members, r.created_by,
                u.username AS host_name,
                (SELECT COUNT(*) FROM room_members rm WHERE rm.room_id = r.id) AS member_count,
+               (SELECT COUNT(DISTINCT rm.user_id)
+                FROM room_members rm
+                JOIN focus_sessions fs ON fs.user_id = rm.user_id AND fs.status = 'running'
+                WHERE rm.room_id = r.id) AS focusing_count,
                EXISTS(SELECT 1 FROM room_members rm WHERE rm.room_id = r.id AND rm.user_id = ?) AS is_member
         FROM study_rooms r
         JOIN users u ON r.created_by = u.id
         WHERE r.room_type = 'public'
            OR r.created_by = ?
            OR EXISTS(SELECT 1 FROM room_members rm WHERE rm.room_id = r.id AND rm.user_id = ?)
-        ORDER BY is_member DESC, r.id ASC
+        ORDER BY is_member DESC, focusing_count DESC, r.id ASC
     """, (user_id, user_id, user_id)).fetchall()
 
     rooms = []
     for row in rows:
         item = dict(row)
         item["is_member"] = bool(item["is_member"])
+        if joined_only and not item["is_member"]:
+            continue
         if query and query not in item["name"].lower() and query not in item["topic"].lower():
             continue
 
-        members = conn.execute("""
-            SELECT u.id, u.username, rm.current_activity
-            FROM room_members rm
-            JOIN users u ON rm.user_id = u.id
-            WHERE rm.room_id = ?
-            ORDER BY rm.joined_at ASC
-        """, (item["id"],)).fetchall()
-        item["members"] = [dict(m) for m in members]
+        if item["is_member"]:
+            members = conn.execute("""
+                SELECT u.id, u.username, rm.current_activity,
+                       EXISTS(SELECT 1 FROM focus_sessions fs WHERE fs.user_id = u.id AND fs.status = 'running') AS is_focusing_now
+                FROM room_members rm
+                JOIN users u ON rm.user_id = u.id
+                WHERE rm.room_id = ?
+                ORDER BY is_focusing_now DESC, rm.joined_at ASC
+            """, (item["id"],)).fetchall()
+            item["members"] = [
+                {**dict(m), "is_focusing_now": bool(m["is_focusing_now"])}
+                for m in members
+            ]
+        else:
+            item["members"] = []
+
         rooms.append(item)
 
     conn.close()
@@ -1416,7 +1431,7 @@ def get_rooms():
 
 @app.route("/api/rooms/<int:room_id>", methods=["GET"])
 def get_room_detail(room_id):
-    """Mengambil detail room beserta total fokus hari ini (semua mode) untuk setiap anggota."""
+    """Mengambil detail room ala YPT: terkunci sebelum Join, terbuka penuh setelah Join."""
     user_id = get_request_user_id()
     today_str = datetime.now().strftime("%Y-%m-%d")
 
@@ -1424,6 +1439,11 @@ def get_room_detail(room_id):
     room = conn.execute("""
         SELECT r.id, r.name, r.topic, r.room_type, r.access_code, r.max_members, r.created_by,
                u.username AS host_name,
+               (SELECT COUNT(*) FROM room_members rm WHERE rm.room_id = r.id) AS member_count,
+               (SELECT COUNT(DISTINCT rm.user_id)
+                FROM room_members rm
+                JOIN focus_sessions fs ON fs.user_id = rm.user_id AND fs.status = 'running'
+                WHERE rm.room_id = r.id) AS focusing_count,
                EXISTS(SELECT 1 FROM room_members rm WHERE rm.room_id = r.id AND rm.user_id = ?) AS is_member
         FROM study_rooms r
         JOIN users u ON r.created_by = u.id
@@ -1440,8 +1460,16 @@ def get_room_detail(room_id):
         conn.close()
         return jsonify({"error": "Akses ditolak untuk private room ini."}), 403
 
+    # Ala YPT: jika belum join, sembunyikan detail anggota & durasi belajarnya
+    if not room_dict["is_member"]:
+        conn.close()
+        room_dict["locked"] = True
+        room_dict["total_room_minutes_today"] = 0
+        room_dict["members"] = []
+        return jsonify(room_dict)
+
     member_rows = conn.execute("""
-        SELECT u.id, u.username, u.current_streak, rm.current_activity,
+        SELECT u.id, u.username, u.current_streak, u.avatar_url, rm.current_activity,
                COALESCE((
                    SELECT SUM(fs.duration_minutes)
                    FROM focus_sessions fs
@@ -1463,7 +1491,7 @@ def get_room_detail(room_id):
         FROM room_members rm
         JOIN users u ON rm.user_id = u.id
         WHERE rm.room_id = ?
-        ORDER BY today_minutes DESC, is_focusing_now DESC, u.username ASC
+        ORDER BY is_focusing_now DESC, today_minutes DESC, u.username ASC
     """, (today_str, today_str, room_id)).fetchall()
     conn.close()
 
@@ -1472,9 +1500,11 @@ def get_room_detail(room_id):
     for m in member_rows:
         md = dict(m)
         md["is_focusing_now"] = bool(md["is_focusing_now"])
+        md["avatar_url"] = md["avatar_url"] or ""
         total_room_minutes += md["today_minutes"] or 0
         members.append(md)
 
+    room_dict["locked"] = False
     room_dict["member_count"] = len(members)
     room_dict["total_room_minutes_today"] = total_room_minutes
     room_dict["members"] = members
@@ -1716,13 +1746,17 @@ def get_social():
         clean_q = query.lstrip("#").lower()
         return clean_q in (username_val or "").lower() or clean_q in (code_val or "").lower()
 
-    # 1. Teman yang sudah accepted
+    # 1. Teman yang sudah accepted (ala YPT: status aktif HANYA jika sedang fokus timer)
+    today_str = datetime.now().strftime("%Y-%m-%d")
     friend_rows = conn.execute("""
         SELECT u.id, u.username, u.current_streak, u.avatar_url, u.friend_code,
-               (SELECT r.name FROM room_members rm JOIN study_rooms r ON rm.room_id = r.id
-                WHERE rm.user_id = u.id ORDER BY rm.joined_at DESC LIMIT 1) AS active_room,
-               (SELECT rm.current_activity FROM room_members rm
-                WHERE rm.user_id = u.id ORDER BY rm.joined_at DESC LIMIT 1) AS room_activity,
+               COALESCE((
+                   SELECT SUM(fs.duration_minutes)
+                   FROM focus_sessions fs
+                   WHERE fs.user_id = u.id
+                     AND fs.status = 'completed'
+                     AND date(fs.started_at, 'localtime') = ?
+               ), 0) AS today_minutes,
                EXISTS(SELECT 1 FROM focus_sessions fs WHERE fs.user_id = u.id AND fs.status = 'running') AS in_focus
         FROM friendships f
         JOIN users u ON (
@@ -1730,37 +1764,34 @@ def get_social():
             OR (f.addressee_id = ? AND u.id = f.requester_id)
         )
         WHERE f.status = 'accepted'
-        ORDER BY u.username ASC
-    """, (user_id, user_id)).fetchall()
+        ORDER BY in_focus DESC, today_minutes DESC, u.username ASC
+    """, (today_str, user_id, user_id)).fetchall()
 
-    online_friends = []
-    offline_friends = []
+    focusing_friends = []
+    other_friends = []
     for row in friend_rows:
         item = dict(row)
         if not _matches_query(item["username"], item["friend_code"]):
             continue
-        is_online = bool(item["active_room"] or item["in_focus"])
-        if is_online:
-            status_text = (
-                f"Di Room {item['active_room']}"
-                if item["active_room"]
-                else "Sedang Focus Timer"
-            )
-            online_friends.append({
+        is_focusing = bool(item["in_focus"])
+        if is_focusing:
+            focusing_friends.append({
                 "id": item["id"],
                 "username": item["username"],
                 "avatar_url": item["avatar_url"] or "",
                 "friend_code": item["friend_code"] or "",
                 "current_streak": item["current_streak"] or 0,
-                "status_text": status_text
+                "today_minutes": item["today_minutes"] or 0,
+                "status_text": "Sedang fokus"
             })
         else:
-            offline_friends.append({
+            other_friends.append({
                 "id": item["id"],
                 "username": item["username"],
                 "avatar_url": item["avatar_url"] or "",
                 "friend_code": item["friend_code"] or "",
                 "current_streak": item["current_streak"] or 0,
+                "today_minutes": item["today_minutes"] or 0,
                 "status_text": f"Streak {item['current_streak'] or 0} hari"
             })
 
@@ -1799,8 +1830,8 @@ def get_social():
     conn.close()
     return jsonify({
         "my_profile": my_profile,
-        "online_friends": online_friends,
-        "offline_friends": offline_friends,
+        "focusing_friends": focusing_friends,
+        "other_friends": other_friends,
         "incoming_requests": incoming_requests,
         "discover": discover
     })
@@ -2221,22 +2252,22 @@ def get_home_bundle():
 
     friend_rows = conn.execute("""
         SELECT u.id, u.username, u.avatar_url,
-               EXISTS(SELECT 1 FROM room_members rm WHERE rm.user_id = u.id)
-               OR EXISTS(SELECT 1 FROM focus_sessions fs WHERE fs.user_id = u.id AND fs.status = 'running') AS is_online
+               EXISTS(SELECT 1 FROM focus_sessions fs WHERE fs.user_id = u.id AND fs.status = 'running') AS is_focusing
         FROM friendships f
         JOIN users u ON (
             (f.requester_id = ? AND u.id = f.addressee_id)
             OR (f.addressee_id = ? AND u.id = f.requester_id)
         )
         WHERE f.status = 'accepted'
-        ORDER BY is_online DESC, u.username ASC
+        ORDER BY is_focusing DESC, u.username ASC
     """, (user_id, user_id)).fetchall()
     friends = [
         {
             "id": r["id"],
             "username": r["username"],
             "avatar_url": r["avatar_url"] or "",
-            "is_online": bool(r["is_online"])
+            "is_online": bool(r["is_focusing"]),
+            "is_focusing": bool(r["is_focusing"])
         }
         for r in friend_rows
     ]
