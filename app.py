@@ -13,6 +13,7 @@ import socket
 import string
 import threading
 import time
+import urllib.error
 import urllib.request
 from flask import Flask, jsonify, render_template, request, session
 from flask_cors import CORS
@@ -87,26 +88,15 @@ def _generate_otp_code():
 
 
 def _send_otp_email(to_email, username, otp_code):
-    """Mengirim email OTP langsung dari laptop lokal via SMTP (Gmail)."""
-    smtp_email = os.environ.get("SMTP_EMAIL", "").strip()
-    smtp_password = os.environ.get("SMTP_APP_PASSWORD", "").strip().replace(" ", "")
-    smtp_host = os.environ.get("SMTP_HOST", "smtp.gmail.com").strip()
-    smtp_port = int(os.environ.get("SMTP_PORT", "587"))
-
-    if not smtp_email or not smtp_password:
-        return "error", "Email pengirim belum dikonfigurasi. Buat file .env berisi SMTP_EMAIL dan SMTP_APP_PASSWORD lalu restart server."
-
-    msg = EmailMessage()
-    msg["Subject"] = f"[{otp_code}] Kode Verifikasi KawanFokus"
-    msg["From"] = f"KawanFokus <{smtp_email}>"
-    msg["To"] = to_email
-    msg.set_content(
+    """Mengirim email OTP 6 digit via SendGrid HTTPS API (prioritas/PythonAnywhere) atau fallback SMTP (lokal)."""
+    subject = f"[{otp_code}] Kode Verifikasi KawanFokus"
+    plain_body = (
         f"Halo {username},\n\n"
         f"Kode OTP verifikasi akun KawanFokus kamu adalah: {otp_code}\n"
         f"Kode ini berlaku selama {OTP_EXPIRY_MINUTES} menit.\n\n"
         "Jika kamu tidak merasa mendaftar, abaikan email ini."
     )
-    msg.add_alternative(f"""
+    html_body = f"""
         <div style="font-family:Poppins,Arial,sans-serif;max-width:420px;margin:0 auto;padding:24px;border:1px solid #eee;border-radius:16px;color:#1F3859;">
           <h2 style="margin:0 0 8px;">Verifikasi Akun KawanFokus</h2>
           <p style="font-size:14px;color:#475569;">Halo <strong>{username}</strong>, gunakan kode OTP berikut untuk mengaktifkan akun UI kamu:</p>
@@ -115,7 +105,77 @@ def _send_otp_email(to_email, username, otp_code):
           </div>
           <p style="font-size:12px;color:#64748B;">Kode berlaku selama {OTP_EXPIRY_MINUTES} menit. Jangan bagikan kode ini kepada siapa pun.</p>
         </div>
-    """, subtype="html")
+    """
+
+    # 1. Prioritas: SendGrid HTTPS API (aman untuk PythonAnywhere Beginner / Free tier)
+    sendgrid_api_key = os.environ.get("SENDGRID_API_KEY", "").strip()
+    sendgrid_from_email = os.environ.get("SENDGRID_FROM_EMAIL", "").strip()
+    if sendgrid_api_key:
+        from_email = sendgrid_from_email or os.environ.get("SMTP_EMAIL", "").strip()
+        if not from_email:
+            return "error", "SENDGRID_FROM_EMAIL belum dikonfigurasi di file .env."
+
+        payload = {
+            "personalizations": [
+                {
+                    "to": [{"email": to_email}]
+                }
+            ],
+            "from": {
+                "email": from_email,
+                "name": "KawanFokus"
+            },
+            "subject": subject,
+            "content": [
+                {"type": "text/plain", "value": plain_body},
+                {"type": "text/html", "value": html_body}
+            ]
+        }
+        req = urllib.request.Request(
+            "https://api.sendgrid.com/v3/mail/send",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={
+                "Authorization": f"Bearer {sendgrid_api_key}",
+                "Content-Type": "application/json",
+                "User-Agent": "KawanFokus/1.0"
+            },
+            method="POST"
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                if 200 <= resp.status < 300:
+                    print(f"[OTP][SendGrid] {to_email} -> {otp_code}")
+                    return "sendgrid", None
+                return "error", f"SendGrid mengembalikan status tak terduga ({resp.status})."
+        except urllib.error.HTTPError as exc:
+            err_body = ""
+            try:
+                err_body = exc.read().decode("utf-8", errors="ignore")
+            except Exception:
+                pass
+            print(f"[OTP][SendGrid Error] HTTP {exc.code}: {err_body}")
+            if exc.code in (401, 403):
+                return "error", "Autentikasi SendGrid gagal. Pastikan SENDGRID_API_KEY valid dan SENDGRID_FROM_EMAIL sudah diverifikasi (Single Sender Verification)."
+            return "error", f"Gagal mengirim email OTP via SendGrid (HTTP {exc.code}). Periksa log server untuk detailnya."
+        except Exception as exc:
+            print(f"[OTP][SendGrid Error] {exc}")
+            return "error", "Gagal terhubung ke SendGrid API. Periksa koneksi internet dan konfigurasi .env."
+
+    # 2. Fallback: SMTP (Gmail) untuk environment lokal
+    smtp_email = os.environ.get("SMTP_EMAIL", "").strip()
+    smtp_password = os.environ.get("SMTP_APP_PASSWORD", "").strip().replace(" ", "")
+    smtp_host = os.environ.get("SMTP_HOST", "smtp.gmail.com").strip()
+    smtp_port = int(os.environ.get("SMTP_PORT", "587"))
+
+    if not smtp_email or not smtp_password:
+        return "error", "Email pengirim belum dikonfigurasi. Isi SENDGRID_API_KEY & SENDGRID_FROM_EMAIL (PythonAnywhere) atau SMTP_EMAIL & SMTP_APP_PASSWORD (lokal) di file .env lalu restart server."
+
+    msg = EmailMessage()
+    msg["Subject"] = subject
+    msg["From"] = f"KawanFokus <{smtp_email}>"
+    msg["To"] = to_email
+    msg.set_content(plain_body)
+    msg.add_alternative(html_body, subtype="html")
 
     try:
         with smtplib.SMTP(smtp_host, smtp_port, timeout=15) as server:
@@ -123,7 +183,7 @@ def _send_otp_email(to_email, username, otp_code):
             server.starttls()
             server.login(smtp_email, smtp_password)
             server.send_message(msg)
-        print(f"[OTP] {to_email} -> {otp_code}")
+        print(f"[OTP][SMTP] {to_email} -> {otp_code}")
         return "smtp", None
     except smtplib.SMTPAuthenticationError:
         return "error", "Login SMTP gagal. Pastikan SMTP_EMAIL dan SMTP_APP_PASSWORD (App Password 16 digit) di .env sudah benar."

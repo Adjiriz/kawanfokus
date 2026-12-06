@@ -1,8 +1,10 @@
+import os
 import secrets
 import sqlite3
 import string
 
-DB_NAME = "kawanfokus.db"
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+DB_NAME = os.path.join(BASE_DIR, "kawanfokus.db")
 
 
 def generate_friend_code(conn, length=4):
